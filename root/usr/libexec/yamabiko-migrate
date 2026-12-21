@@ -1,0 +1,44 @@
+#!/bin/sh
+# Migrate the legacy single-instance layout (all options in the "main"
+# section, device keys as separate "key" sections) to one "instance"
+# section. Idempotent: does nothing once an instance section exists.
+
+[ -f /etc/config/yamabiko ] || exit 0
+uci -q show yamabiko | grep -q '=instance$' && exit 0
+uci -q get yamabiko.main.exit >/dev/null || exit 0
+
+sec="$(uci add yamabiko instance)"
+[ -n "$sec" ] || exit 1
+
+for opt in enabled active password socks_listen socks_port inner_addr \
+	transport tcp_sni tcp_insecure look look_name paths mtu max_rate \
+	keepalive hop dns fec_enabled fec_gen fec_min fec_target fec_harq \
+	obfs_enabled obfs_prefix streams_tcp streams_udp control_enabled \
+	control_port verbose; do
+	val="$(uci -q get "yamabiko.main.$opt")" || continue
+	uci set "yamabiko.$sec.$opt=$val"
+	uci -q delete "yamabiko.main.$opt"
+done
+
+for opt in exit socks_allow socks_no_key; do
+	for val in $(uci -q get "yamabiko.main.$opt"); do
+		uci add_list "yamabiko.$sec.$opt=$val"
+	done
+	uci -q delete "yamabiko.main.$opt"
+done
+
+# legacy device keys: config key / option name / option key
+for ksec in $(uci show yamabiko | sed -n "s/^yamabiko\.\([^.=]*\)=key$/\1/p"); do
+	name="$(uci -q get "yamabiko.$ksec.name")"
+	key="$(uci -q get "yamabiko.$ksec.key")"
+	[ -n "$name" ] && [ -n "$key" ] && uci add_list "yamabiko.$sec.key=$name=$key"
+	uci -q delete "yamabiko.$ksec"
+done
+
+name="$(uci -q get yamabiko.main.active)"
+uci set "yamabiko.$sec.name=${name:-hk}"
+uci -q get yamabiko.main.update_via >/dev/null || uci set yamabiko.main.update_via=''
+uci -q get yamabiko.main.update_repo >/dev/null || uci set yamabiko.main.update_repo='AFK-in-RL/yamabiko'
+uci commit yamabiko
+logger -t yamabiko "migrated legacy main section to instance $sec"
+exit 0
