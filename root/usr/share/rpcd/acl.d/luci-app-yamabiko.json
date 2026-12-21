@@ -1,0 +1,42 @@
+{
+  "luci-app-yamabiko": {
+    "description": "Grant access to yamabiko configuration",
+    "read": {
+      "uci": [
+        "yamabiko"
+      ],
+      "ubus": {
+        "service": [
+          "list"
+        ]
+      },
+      "file": {
+        "/etc/init.d/yamabiko": [
+          "exec"
+        ],
+        "/usr/bin/yamabiko": [
+          "exec"
+        ],
+        "/usr/libexec/yamabiko-update": [
+          "exec"
+        ],
+        "/tmp/yamabiko-update.log": [
+          "read"
+        ]
+      }
+    },
+    "write": {
+      "uci": [
+        "yamabiko"
+      ],
+      "file": {
+        "/etc/init.d/yamabiko": [
+          "exec"
+        ],
+        "/usr/libexec/yamabiko-update": [
+          "exec"
+        ]
+      }
+    }
+  }
+}
