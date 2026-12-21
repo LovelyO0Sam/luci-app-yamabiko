@@ -1,0 +1,368 @@
+'use strict';
+'require view';
+'require form';
+'require rpc';
+'require fs';
+'require ui';
+'require uci';
+'require dom';
+
+var callServiceList = rpc.declare({
+	object: 'service',
+	method: 'list',
+	params: [ 'name' ],
+	expect: { '': {} }
+});
+
+function serviceAction(action) {
+	return fs.exec('/etc/init.d/yamabiko', [ action ]).then(function(res) {
+		if (res.code !== 0)
+			ui.addNotification(null, E('p', _('yamabiko %s failed (code %d): %s').format(action, res.code, res.stderr || res.stdout || '')), 'danger');
+		else
+			ui.addNotification(null, E('p', _('yamabiko %s done.').format(action)), 'info');
+	}).catch(function(err) {
+		ui.addNotification(null, E('p', String(err)), 'danger');
+	});
+}
+
+function showOutput(title, text) {
+	ui.showModal(title, [
+		E('pre', { 'style': 'white-space:pre-wrap;max-height:50vh;overflow:auto' }, text || ''),
+		E('div', { 'class': 'right' }, [
+			E('button', {
+				'class': 'btn',
+				'click': ui.hideModal
+			}, [ _('关闭') ])
+		])
+	]);
+}
+
+function checkCore() {
+	ui.showModal(_('检查核心更新…'), [ E('p', _('通过所选 SOCKS 端口询问 GitHub…')) ]);
+	return fs.exec('/usr/libexec/yamabiko-update', [ 'check' ]).then(function(res) {
+		showOutput(_('核心更新检查'), (res.stdout || '') + (res.stderr || ''));
+	}).catch(function(err) {
+		showOutput(_('核心更新检查'), String(err));
+	});
+}
+
+function updateCore() {
+	return fs.exec('/usr/libexec/yamabiko-update', [ 'start' ]).then(function(res) {
+		var tries = 0;
+		ui.showModal(_('更新核心…'), [ E('pre', { 'id': 'yamabiko-update-log', 'style': 'white-space:pre-wrap;max-height:50vh;overflow:auto' }, res.stdout || '') ]);
+		var timer = window.setInterval(function() {
+			tries++;
+			fs.read('/tmp/yamabiko-update.log').then(function(log) {
+				var el = document.getElementById('yamabiko-update-log');
+				if (el)
+					el.textContent = log;
+				if (/^EXIT:/m.test(log) || tries > 90) {
+					window.clearInterval(timer);
+					window.setTimeout(function() { location.reload(); }, 2500);
+				}
+			}).catch(function() {
+				if (tries > 90)
+					window.clearInterval(timer);
+			});
+		}, 2000);
+	}).catch(function(err) {
+		showOutput(_('更新核心'), String(err));
+	});
+}
+
+return view.extend({
+	load: function() {
+		return Promise.all([
+			callServiceList('yamabiko').catch(function() { return {}; }),
+			uci.load('yamabiko').catch(function() { return null; }),
+			fs.exec('/usr/bin/yamabiko', [ '-version' ]).then(function(res) {
+				return (res.stdout || '').trim();
+			}).catch(function() { return ''; })
+		]);
+	},
+
+	render: function(data) {
+		var serviceData = data[0], coreVersion = data[2];
+		var m, s, o;
+
+		m = new form.Map('yamabiko', _('Yamabiko'),
+			_('tsubasa 客户端，仅 SOCKS5 / HTTP 代理模式。路由器上不建 TUN、不改路由、不改 DNS，路由器自己不走隧道。' +
+			  '下面每个实例是一个 SOCKS/HTTP 端口 + 一套独立的服务器设置，家里电脑连哪个端口就走哪个服务器。' +
+			  'SOCKS 模式只认 exits（name=host:port）+ 每实例一个密码，上游暂不支持 nodes / 订阅。'));
+
+		/* ---- status + core update ---- */
+		s = m.section(form.NamedSection, 'main', 'yamabiko', _('状态与核心'));
+		s.addremove = false;
+
+		o = s.option(form.DummyValue, '_status', _('服务状态'));
+		o.rawhtml = true;
+		o.cfgvalue = function() {
+			var inst = serviceData && serviceData.yamabiko && serviceData.yamabiko.instances;
+			var running = [];
+			if (inst) for (var k in inst) if (inst[k].running) running.push(k + (inst[k].pid ? ' (PID ' + inst[k].pid + ')' : ''));
+			return running.length
+				? '<span style="color:green"><strong>' + _('运行中') + '</strong></span> ' + running.join(', ')
+				: '<span style="color:red"><strong>' + _('未运行') + '</strong></span>';
+		};
+
+		o = s.option(form.DummyValue, '_core', _('核心版本'));
+		o.cfgvalue = function() { return coreVersion || _('未知'); };
+
+		o = s.option(form.ListValue, 'update_via', _('通过哪个实例下载更新'),
+			_('核心更新器用这个实例的 SOCKS 端口去连 GitHub。'));
+		o.value('', _('第一个启用的实例'));
+		(uci.sections('yamabiko', 'instance') || []).forEach(function(sec) {
+			if (sec.name)
+				o.value(sec.name, sec.name + (sec.socks_port ? ' (:' + sec.socks_port + ')' : ''));
+		});
+		o.rmempty = true;
+
+		o = s.option(form.Button, '_check_core', _('检查核心更新'));
+		o.inputstyle = 'action';
+		o.onclick = function() { return checkCore(); };
+
+		o = s.option(form.Button, '_update_core', _('立即更新核心'),
+			_('通过上面的 SOCKS 端口下载最新 yamabiko release，校验 SHA256 后替换 /usr/bin/yamabiko（旧核心留 .bak）并重启服务。需要 curl + ca-bundle。'));
+		o.inputstyle = 'apply';
+		o.onclick = function() { return updateCore(); };
+
+		o = s.option(form.Button, '_restart', _('重启全部实例'));
+		o.inputstyle = 'apply';
+		o.onclick = function() { return serviceAction('restart').then(function() { window.setTimeout(function(){ location.reload(); }, 1500); }); };
+
+		o = s.option(form.Button, '_stop', _('停止全部实例'));
+		o.inputstyle = 'reset';
+		o.onclick = function() { return serviceAction('stop').then(function() { window.setTimeout(function(){ location.reload(); }, 1000); }); };
+
+		/* ---- instances: add button + table, edit in modal with tabs ---- */
+		s = m.section(form.GridSection, 'instance', _('实例（每个一个 SOCKS 端口）'),
+			_('点「添加实例」新增一个端口/服务器。新实例会自动继承第一个实例的设置，监听端口和隧道内地址自动递增，只需改名字、exits 和密码。'));
+		s.addremove = true;
+		s.anonymous = true;
+		s.sortable = true;
+		s.addbtntitle = _('添加实例…');
+
+		// New instance inherits the first instance's settings (transport, look,
+		// FEC, listen address, ...), with listen port and inner address
+		// incremented, so only name / exits / password need filling in.
+		s.handleAdd = function(ev) {
+			var existing = uci.sections('yamabiko', 'instance') || [];
+			var section_id = this.map.data.add('yamabiko', 'instance');
+			var tpl = existing.length ? existing[0] : null;
+			var maxPort = 0, maxInner = 1, innerBase = null;
+			existing.forEach(function(sec) {
+				var p = parseInt(sec.socks_port, 10);
+				if (p > maxPort) maxPort = p;
+				var m = String(sec.inner_addr || '').match(/^(\d+\.\d+\.\d+)\.(\d+)\/(\d+)$/);
+				if (m) {
+					innerBase = m[1] + '.';
+					if (parseInt(m[2], 10) > maxInner) maxInner = parseInt(m[2], 10);
+				}
+			});
+			var copy = [ 'socks_listen', 'transport', 'tcp_sni', 'tcp_insecure',
+				'look', 'look_name', 'paths', 'mtu', 'max_rate', 'keepalive',
+				'hop', 'dns', 'fec_enabled', 'fec_gen', 'fec_min', 'fec_target',
+				'fec_harq', 'obfs_enabled', 'obfs_prefix', 'streams_tcp',
+				'streams_udp', 'control_enabled', 'verbose',
+				'socks_allow', 'socks_no_key' ];
+			if (tpl) copy.forEach(function(k) {
+				if (tpl[k] != null && tpl[k] !== '')
+					uci.set('yamabiko', section_id, k, tpl[k]);
+			});
+			uci.set('yamabiko', section_id, 'enabled', '1');
+			uci.set('yamabiko', section_id, 'socks_port', String(maxPort ? maxPort + 1 : 1080));
+			if (innerBase)
+				uci.set('yamabiko', section_id, 'inner_addr', innerBase + (maxInner + 1) + '/24');
+			var mapNode = this.getPreviousModalMap ? this.getPreviousModalMap() : null;
+			var prevMap = mapNode ? dom.findClassInstance(mapNode) : this.map;
+			prevMap.addedSection = section_id;
+			return this.renderMoreOptionsModal(section_id);
+		};
+
+		s.tab('basic', _('基本'));
+		s.tab('socks', _('SOCKS 入站'));
+		s.tab('transport', _('传输'));
+		s.tab('fec', _('FEC / obfs / streams'));
+		s.tab('advanced', _('高级'));
+
+		o = s.taboption('basic', form.Value, 'name', _('名字'));
+		o.placeholder = 'hk';
+		o.rmempty = false;
+		o.modalonly = false;
+
+		o = s.taboption('basic', form.Flag, 'enabled', _('启用'));
+		o.default = '1';
+		o.rmempty = false;
+		o.modalonly = false;
+		o.editable = true;
+
+		o = s.taboption('basic', form.DynamicList, 'exit', _('Exits'),
+			_('一行一个 name=host:port，如 hk=hk.example.com:15300。服务器开了端口范围（tsubasa-tun -listen :15300-15307）时这里填起始端口即可，yamabiko 会自动在范围内试其它端口（端口跳跃），paths 是最多同时承载流量的路径数。本实例所有 exits 共用下面的密码/传输/FEC/obfs，故障自动切换到下一个。'));
+		o.placeholder = 'hk=hk.example.com:15300';
+		o.rmempty = false;
+		o.modalonly = false;
+		o.validate = function(section_id, value) {
+			if (!value)
+				return true;
+			var mm = value.match(/^([A-Za-z0-9_-]+)=(.+):([0-9]+)$/);
+			if (!mm)
+				return _('出口格式必须是 name=host:port，如 hk=hk.example.com:15300');
+			var all = this.formvalue(section_id) || [];
+			var names = (Array.isArray(all) ? all : [ all ]).map(function(v) {
+				var x = String(v).match(/^([A-Za-z0-9_-]+)=/);
+				return x ? x[1] : null;
+			}).filter(Boolean);
+			if (names.filter(function(n) { return n === mm[1]; }).length > 1)
+				return _('出口名 "%s" 重复：每个出口名字必须不同。').format(mm[1]);
+			return true;
+		};
+
+		o = s.taboption('basic', form.Value, 'active', _('当前出口'),
+			_('启动时用的出口名，空 = 第一个。'));
+		o.rmempty = true;
+
+		o = s.taboption('basic', form.Value, 'password', _('密码'),
+			_('与服务器端 TSUBASA_PASSWORD 一致。'));
+		o.password = true;
+		o.rmempty = false;
+
+		o = s.taboption('basic', form.Value, 'inner_addr', _('隧道内地址'),
+			_('本实例在隧道内的地址（只是用户态协议栈，不建 TUN）。服务器用 -multi 时每个实例必须不同，如 10.9.0.2/24、10.9.0.3/24；新增实例会自动递增。'));
+		o.datatype = 'cidr4';
+		o.default = '10.9.0.2/24';
+
+		o = s.taboption('socks', form.Value, 'socks_listen', _('监听地址'),
+			_('0.0.0.0 = 所有接口（上游仍只接受路由器所在私网，WAN 入站默认被防火墙拒绝）。填路由器 LAN 地址则只绑内网。'));
+		o.datatype = 'ipaddr';
+		o.default = '0.0.0.0';
+		o.modalonly = false;
+
+		o = s.taboption('socks', form.Value, 'socks_port', _('监听端口'),
+			_('SOCKS5（含 UDP ASSOCIATE）和 HTTP CONNECT 共用此端口。各实例必须不同，新增时自动递增。'));
+		o.datatype = 'port';
+		o.default = '1080';
+		o.modalonly = false;
+
+		o = s.taboption('socks', form.DynamicList, 'socks_allow', _('额外允许网段'),
+			_('路由器所在私网之外的网段，如 Tailscale 的 100.64.0.0/10。超出私网范围必须配下面的设备 key。'));
+		o.datatype = 'cidr';
+		o.rmempty = true;
+
+		o = s.taboption('socks', form.DynamicList, 'socks_no_key', _('免 key 设备'),
+			_('即使设了设备 key 也不用 key 的内网地址（电视、游戏机）。'));
+		o.datatype = 'ipaddr';
+		o.rmempty = true;
+
+		o = s.taboption('socks', form.DynamicList, 'key', _('设备 key（可选）'),
+			_('一行一个 name=yb_...。只要设了 key，其它内网设备就要把它当代理密码（用户名随便）。' +
+			  '生成：路由器上 yamabiko -config /var/etc/yamabiko.toml -new-key pc，再把打印的 key 抄到这里。'));
+		o.placeholder = 'pc=yb_...';
+		o.rmempty = true;
+
+		o = s.taboption('transport', form.ListValue, 'transport', _('传输'));
+		o.value('udp', _('UDP（默认）'));
+		o.value('auto', _('Auto：UDP 优先，失败退 TCP/TLS'));
+		o.value('tcp', _('TCP/TLS 流'));
+		o.value('faketcp', _('Fake-TCP（TCP 头，Linux）'));
+		o.value('faketcp-auto', _('Fake-TCP auto'));
+		o.default = 'udp';
+		o.modalonly = false;
+
+		o = s.taboption('transport', form.Value, 'tcp_sni', _('TCP SNI'),
+			_('transport 为 tcp/auto 且没选 look 时的 TLS 服务器名。选了 look 时忽略。'));
+		o.depends('transport', 'tcp');
+		o.depends('transport', 'auto');
+		o.rmempty = true;
+
+		o = s.taboption('transport', form.Flag, 'tcp_insecure', _('Skip TLS verification'));
+		o.depends('transport', 'tcp');
+		o.depends('transport', 'auto');
+
+		o = s.taboption('transport', form.ListValue, 'look', _('线路外观 look'),
+			_('替代 obfs。服务器必须带对应的 -look / -look-site。'));
+		o.value('none', _('无（用 obfs）'));
+		o.value('quic', _('QUIC / HTTP-3 外观（UDP）'));
+		o.value('tls', _('TLS 外观（fake-TCP / TCP）'));
+		o.default = 'none';
+
+		o = s.taboption('transport', form.Value, 'look_name', _('look 站点名'));
+		o.placeholder = 'www.example.org';
+		o.depends('look', 'quic');
+		o.depends('look', 'tls');
+		o.rmempty = true;
+
+		o = s.taboption('transport', form.Value, 'paths', _('路径数 paths'),
+			_('到服务器的并行路径数（仅 UDP）。服务器监听端口范围时，yamabiko 会在范围内多开一条试探路径，自动把流量切到丢包更少的端口。丢包长途线路建议 4。'));
+		o.datatype = 'range(1,16)';
+		o.default = '4';
+
+		o = s.taboption('transport', form.Value, 'mtu', _('线路 MTU'));
+		o.datatype = 'range(576,9000)';
+		o.default = '1452';
+
+		o = s.taboption('transport', form.Value, 'max_rate', _('上传限速'),
+			_('你的上行带宽，如 30M。空 = 不限。'));
+		o.placeholder = '30M';
+		o.rmempty = true;
+
+		o = s.taboption('transport', form.Value, 'keepalive', _('保活 keepalive'));
+		o.default = '15s';
+
+		o = s.taboption('transport', form.Value, 'hop', _('端口跳跃 hop'),
+			_('每隔这么久换新源端口重建会话（新会话先建好再放旧的，进行中的连接不断），如 10m。空 = 关闭。服务器监听端口范围时，重连还会自动换到能通的服务器端口。'));
+		o.placeholder = '10m';
+		o.default = '10m';
+		o.rmempty = true;
+
+		o = s.taboption('transport', form.Value, 'dns', _('隧道 DNS'),
+			_('代理远程解析域名时，通过隧道询问的 DNS。'));
+		o.datatype = 'ip4addr';
+		o.default = '1.1.1.1';
+
+		o = s.taboption('fec', form.Flag, 'fec_enabled', _('启用 FEC'),
+			_('必须与服务器 -fec 一致。'));
+		o.default = '1';
+		o = s.taboption('fec', form.Value, 'fec_gen', _('FEC 组大小'));
+		o.datatype = 'range(2,64)';
+		o.default = '16';
+		o.depends('fec_enabled', '1');
+		o = s.taboption('fec', form.Value, 'fec_min', _('FEC 最小冗余'));
+		o.datatype = 'range(0,16)';
+		o.default = '1';
+		o.depends('fec_enabled', '1');
+		o = s.taboption('fec', form.Value, 'fec_target', _('FEC 残余丢包目标'));
+		o.default = '0.001';
+		o.depends('fec_enabled', '1');
+		o = s.taboption('fec', form.Flag, 'fec_harq', _('FEC HARQ'));
+		o.default = '1';
+		o.depends('fec_enabled', '1');
+
+		o = s.taboption('fec', form.Flag, 'obfs_enabled', _('启用 obfs'),
+			_('必须与服务器 -obfs 一致。选了 look 时强制关闭。'));
+		o.default = '1';
+		o = s.taboption('fec', form.ListValue, 'obfs_prefix', _('obfs 前缀'));
+		o.value('tls', 'tls');
+		o.value('none', 'none');
+		o.default = 'tls';
+		o.depends('obfs_enabled', '1');
+
+		o = s.taboption('fec', form.Flag, 'streams_tcp', _('TCP 走 streams'),
+			_('需要服务器 -streams；不可用时退回隧道内包转发。'));
+		o.default = '1';
+		o = s.taboption('fec', form.Flag, 'streams_udp', _('UDP 走 stream 数据报'));
+		o.default = '0';
+
+		o = s.taboption('advanced', form.Flag, 'control_enabled', _('本地控制 API'),
+			_('只监听 127.0.0.1（/status、/switch、/logs）。'));
+		o.default = '1';
+		o = s.taboption('advanced', form.Value, 'control_port', _('控制端口'),
+			_('空 = 9301 + 实例序号。'));
+		o.datatype = 'port';
+		o.depends('control_enabled', '1');
+		o.rmempty = true;
+		o = s.taboption('advanced', form.Flag, 'verbose', _('详细日志'));
+		o.default = '0';
+
+		return m.render();
+	}
+});
