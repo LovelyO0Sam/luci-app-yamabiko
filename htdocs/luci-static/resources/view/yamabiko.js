@@ -188,19 +188,16 @@ return view.extend({
 		o = s.taboption('basic', form.Value, 'name', _('名字'));
 		o.placeholder = 'hk';
 		o.rmempty = false;
-		o.modalonly = false;
 
 		o = s.taboption('basic', form.Flag, 'enabled', _('启用'));
 		o.default = '1';
 		o.rmempty = false;
-		o.modalonly = false;
 		o.editable = true;
 
 		o = s.taboption('basic', form.DynamicList, 'exit', _('Exits'),
 			_('一行一个 name=host:port，如 hk=hk.example.com:15300。服务器开了端口范围（tsubasa-tun -listen :15300-15307）时这里填起始端口即可，yamabiko 会自动在范围内试其它端口（端口跳跃），paths 是最多同时承载流量的路径数。本实例所有 exits 共用下面的密码/传输/FEC/obfs，故障自动切换到下一个。'));
 		o.placeholder = 'hk=hk.example.com:15300';
 		o.rmempty = false;
-		o.modalonly = false;
 		o.validate = function(section_id, value) {
 			if (!value)
 				return true;
@@ -235,13 +232,11 @@ return view.extend({
 			_('0.0.0.0 = 所有接口（上游仍只接受路由器所在私网，WAN 入站默认被防火墙拒绝）。填路由器 LAN 地址则只绑内网。'));
 		o.datatype = 'ipaddr';
 		o.default = '0.0.0.0';
-		o.modalonly = false;
 
 		o = s.taboption('socks', form.Value, 'socks_port', _('监听端口'),
 			_('SOCKS5（含 UDP ASSOCIATE）和 HTTP CONNECT 共用此端口。各实例必须不同，新增时自动递增。'));
 		o.datatype = 'port';
 		o.default = '1080';
-		o.modalonly = false;
 
 		o = s.taboption('socks', form.DynamicList, 'socks_allow', _('额外允许网段'),
 			_('路由器所在私网之外的网段，如 Tailscale 的 100.64.0.0/10。超出私网范围必须配下面的设备 key。'));
@@ -266,7 +261,6 @@ return view.extend({
 		o.value('faketcp', _('Fake-TCP（TCP 头，Linux）'));
 		o.value('faketcp-auto', _('Fake-TCP auto'));
 		o.default = 'udp';
-		o.modalonly = false;
 
 		o = s.taboption('transport', form.Value, 'tcp_sni', _('TCP SNI'),
 			_('transport 为 tcp/auto 且没选 look 时的 TLS 服务器名。选了 look 时忽略。'));
@@ -362,6 +356,14 @@ return view.extend({
 		o.rmempty = true;
 		o = s.taboption('advanced', form.Flag, 'verbose', _('详细日志'));
 		o.default = '0';
+
+		// Table shows only these columns; they stay editable in the modal too
+		// (modalonly null = both). All other options are modal-only.
+		var tableCols = { name: 1, enabled: 1, exit: 1, socks_listen: 1, socks_port: 1, transport: 1 };
+		s.children.forEach(function(opt) {
+			if (!tableCols[opt.option])
+				opt.modalonly = true;
+		});
 
 		return m.render();
 	}
