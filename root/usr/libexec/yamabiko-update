@@ -1,0 +1,164 @@
+#!/bin/sh
+# Check for / install a newer yamabiko core from GitHub releases, downloading
+# through one of this router's own yamabiko SOCKS ports (so it works where
+# GitHub is only reachable through the tunnel).
+#
+#   yamabiko-update check   print current vs latest version
+#   yamabiko-update start   run update in background, log to /tmp/yamabiko-update.log
+#   yamabiko-update run     run update in foreground
+#
+# The tarball is verified against the release SHA256SUMS before anything is
+# replaced; the old binary is kept as /usr/bin/yamabiko.bak and restored if
+# the new one does not run.
+
+PROG=/usr/bin/yamabiko
+LOG=/tmp/yamabiko-update.log
+REPO="$(uci -q get yamabiko.main.update_repo)"
+[ -n "$REPO" ] || REPO='AFK-in-RL/yamabiko'
+
+log() { echo "[$(date '+%H:%M:%S')] $*"; }
+
+current_version() {
+	"$PROG" -version 2>/dev/null | sed -n 's/^yamabiko \([0-9.]*\).*/\1/p'
+}
+
+# pick the instance whose SOCKS port to download through:
+# main.update_via (instance name) if set, else first enabled instance.
+# Sets PROXY (host:port) and PROXY_AUTH (user:key@ or empty).
+pick_proxy() {
+	local via sec name enabled listen port key
+	via="$(uci -q get yamabiko.main.update_via)"
+	for sec in $(uci show yamabiko 2>/dev/null | sed -n "s/^yamabiko\.\([^.=]*\)=instance$/\1/p"); do
+		enabled="$(uci -q get "yamabiko.$sec.enabled")"
+		[ "$enabled" = "1" ] || continue
+		name="$(uci -q get "yamabiko.$sec.name")"
+		if [ -n "$via" ] && [ "$via" != "$name" ] && [ "$via" != "$sec" ]; then
+			continue
+		fi
+		listen="$(uci -q get "yamabiko.$sec.socks_listen")"
+		port="$(uci -q get "yamabiko.$sec.socks_port")"
+		[ -n "$port" ] || port=1080
+		case "$listen" in ''|0.0.0.0|'::') listen=127.0.0.1;; esac
+		PROXY="$listen:$port"
+		PROXY_AUTH=""
+		# if device keys exist and we are not on loopback, present the first
+		# key as the proxy password (any username)
+		if [ "$listen" != "127.0.0.1" ]; then
+			key="$(uci -q get "yamabiko.$sec.key" | cut -d' ' -f1)"
+			[ -n "$key" ] && PROXY_AUTH="${key%%=*}:${key#*=}@"
+		fi
+		log "downloading through instance '${name:-$sec}' SOCKS $PROXY"
+		return 0
+	done
+	# legacy layout fallback
+	if [ "$(uci -q get yamabiko.main.enabled)" = "1" ]; then
+		listen="$(uci -q get yamabiko.main.socks_listen)"
+		port="$(uci -q get yamabiko.main.socks_port)"
+		case "$listen" in ''|0.0.0.0|'::') listen=127.0.0.1;; esac
+		PROXY="$listen:${port:-1080}"; PROXY_AUTH=""
+		log "downloading through legacy SOCKS $PROXY"
+		return 0
+	fi
+	return 1
+}
+
+fetch() { # fetch <url> <outfile>
+	curl -fsSL --connect-timeout 15 --max-time 300 \
+		--socks5-hostname "$PROXY_AUTH$PROXY" -o "$2" "$1"
+}
+
+latest_tag() {
+	local json
+	json="$(curl -fsSL --connect-timeout 15 --max-time 60 \
+		--socks5-hostname "$PROXY_AUTH$PROXY" \
+		"https://api.github.com/repos/$REPO/releases/latest")" || return 1
+	printf '%s' "$json" | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -1
+}
+
+do_check() {
+	command -v curl >/dev/null || { log "curl not installed (opkg install curl ca-bundle)"; return 1; }
+	pick_proxy || { log "no enabled yamabiko instance to download through"; return 1; }
+	local cur tag
+	cur="$(current_version)"
+	tag="$(latest_tag)"
+	[ -n "$tag" ] || { log "could not read latest release of $REPO through $PROXY"; return 1; }
+	log "current core: ${cur:-unknown}"
+	log "latest release: $tag"
+	if [ "v$cur" = "$tag" ]; then
+		log "already up to date"
+	else
+		log "update available: $cur -> ${tag#v}"
+	fi
+}
+
+do_update() {
+	command -v curl >/dev/null || { log "FAIL curl not installed (opkg install curl ca-bundle)"; return 1; }
+	pick_proxy || { log "FAIL no enabled yamabiko instance to download through"; return 1; }
+	local cur tag ver tmp tar sums want got bin
+	cur="$(current_version)"
+	tag="$(latest_tag)"
+	[ -n "$tag" ] || { log "FAIL could not read latest release of $REPO through $PROXY"; return 1; }
+	ver="${tag#v}"
+	log "current core: ${cur:-unknown}, latest release: $tag"
+	if [ "$cur" = "$ver" ]; then
+		log "already up to date"
+		log "DONE"
+		return 0
+	fi
+	tmp="$(mktemp -d /tmp/yamabiko-update.XXXXXX)" || return 1
+	tar="yamabiko-$ver-linux-arm64.tar.gz"
+	sums="SHA256SUMS-$ver"
+	log "downloading $tar ..."
+	if ! fetch "https://github.com/$REPO/releases/download/$tag/$tar" "$tmp/$tar" ||
+	   ! fetch "https://github.com/$REPO/releases/download/$tag/$sums" "$tmp/$sums"; then
+		log "FAIL download failed"
+		rm -rf "$tmp"; return 1
+	fi
+	want="$(awk -v f="$tar" '$2 == f {print $1}' "$tmp/$sums")"
+	got="$(sha256sum "$tmp/$tar" | awk '{print $1}')"
+	if [ -z "$want" ] || [ "$want" != "$got" ]; then
+		log "FAIL sha256 mismatch (want $want, got $got), not installing"
+		rm -rf "$tmp"; return 1
+	fi
+	log "sha256 verified"
+	tar xzf "$tmp/$tar" -C "$tmp" || { log "FAIL extract failed"; rm -rf "$tmp"; return 1; }
+	bin="$(find "$tmp" -name yamabiko -type f | head -1)"
+	[ -n "$bin" ] || { log "FAIL no yamabiko binary in tarball"; rm -rf "$tmp"; return 1; }
+	chmod +x "$bin"
+	if ! "$bin" -version >/dev/null 2>&1; then
+		log "FAIL downloaded binary does not run on this device, not installing"
+		rm -rf "$tmp"; return 1
+	fi
+	log "new core: $("$bin" -version 2>/dev/null)"
+	cp "$PROG" "$PROG.bak" 2>/dev/null
+	cp "$bin" "$PROG.new" && chmod +x "$PROG.new" && mv "$PROG.new" "$PROG" || {
+		log "FAIL could not replace $PROG"; rm -rf "$tmp"; return 1; }
+	rm -rf "$tmp"
+	log "restarting yamabiko service ..."
+	/etc/init.d/yamabiko restart
+	sleep 2
+	if "$PROG" -version >/dev/null 2>&1; then
+		log "updated to $("$PROG" -version 2>/dev/null) (old core kept at $PROG.bak)"
+		log "DONE"
+		return 0
+	fi
+	log "FAIL new core broken after restart, restoring backup"
+	[ -f "$PROG.bak" ] && cp "$PROG.bak" "$PROG" && /etc/init.d/yamabiko restart
+	return 1
+}
+
+case "$1" in
+	check) do_check;;
+	run) do_update;;
+	start)
+		if [ -f /tmp/yamabiko-update.pid ] && kill -0 "$(cat /tmp/yamabiko-update.pid)" 2>/dev/null; then
+			echo "update already running"
+			exit 0
+		fi
+		: > "$LOG"
+		( do_update >> "$LOG" 2>&1; echo "EXIT:$?" >> "$LOG" ) &
+		echo $! > /tmp/yamabiko-update.pid
+		echo "update started, log: $LOG"
+		;;
+	*) echo "usage: $0 check|start|run" >&2; exit 1;;
+esac
