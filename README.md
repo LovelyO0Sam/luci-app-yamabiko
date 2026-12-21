@@ -1,0 +1,78 @@
+# luci-app-yamabiko
+
+把 [AFK-in-RL/yamabiko](https://github.com/AFK-in-RL/yamabiko) 的 client 做成
+OpenWrt LuCI 页面，只跑 **SOCKS5 / HTTP 代理模式**，给家里其它电脑用。
+在 SBE1V1K（QSDK / OpenWrt 24.10）上实测。
+
+- 路由器上**不建 TUN、不改路由、不改 DNS**，路由器自己的流量不走隧道；
+  只有主动连到 SOCKS/HTTP 端口的设备走 yamabiko -> tsubasa 出口。
+- **多实例**：LuCI 里点「添加实例」就能同时开多个端口，每个实例一套独立的
+  服务器设置（exits/密码/transport/look/FEC/obfs/streams/监听端口…），
+  编辑弹窗里按 基本 / SOCKS入站 / 传输 / FEC·obfs·streams / 高级 分页签。
+- SOCKS5 支持 UDP ASSOCIATE；SOCKS5 与 HTTP CONNECT 共用同一个端口。
+- 只接受路由器所在私网的连接（上游强制），误开端口转发也不会变成开放代理；
+  可选给每台设备发 key（代理密码），或只给指定 IP 免 key。
+- **更新核心**：页面上有「检查核心更新 / 立即更新核心」，通过自己某个实例的
+  SOCKS 端口去 GitHub 下载最新 yamabiko release，校验 SHA256 后替换
+  `/usr/bin/yamabiko`（旧核心留 `.bak`）并重启服务。需要 `curl` + `ca-bundle`
+  （`opkg install curl ca-bundle`）。
+- 上游限制：SOCKS 模式只认 `exits`（`name=host:port`）+ 统一密码，
+  **不支持 nodes / 订阅链接**（TUN 模式才支持）。
+- 核心是官方 release 的 `linux-arm64` 静态二进制（SHA256 校验）；
+  ipk 架构写 `all` 是为了绕开 QSDK 源 aarch64_cortex-a73 / a53 两种架构字符串，
+  实际只适用于 aarch64 设备。
+
+## 安装
+
+从 [Releases](https://github.com/LovelyO0Sam/luci-app-yamabiko/releases) 下载 ipk：
+
+```sh
+opkg install /tmp/luci-app-yamabiko_300.07-4_all.ipk
+```
+
+或 LuCI「系统 -> 软件包 -> 上传软件包」。装完刷新 LuCI，在「服务 -> Yamabiko」
+里配置。旧版（单实例）配置会在安装时自动迁移成第一个实例，不会丢。
+
+自己打包（不需要 SDK，会下载并校验官方核心）：
+
+```sh
+./build_ipk.py 300.07-4
+```
+
+也可以放进 OpenWrt SDK 的 `package/` 下用自带的 `Makefile` 编译。
+
+## 配置要点
+
+- 每个实例：Exits 一行一个 `hk=hk.example.com:15300`，多个自动故障切换；
+  密码与服务器端 `TSUBASA_PASSWORD` 一致。
+- 多个实例监听端口必须不同；服务器用 `-multi` 时每个实例 inner address 也要不同
+  （如 10.9.0.2/24、10.9.0.3/24）。
+- FEC / obfs / streams / look 必须与服务器端一致，例如服务器
+  `tsubasa-tun -mode server -tun-addr 10.9.0.1/24 -gateway -fec -obfs -streams -multi`，
+  或带 QUIC look：再加 `-look quic -look-site www.example.org:443`，
+  客户端 Wire look 选 QUIC、Look site name 填同一个域名（此时 TCP SNI 会被忽略）。
+- 保存并应用会自动重启全部实例。生成的 TOML 在 `/var/etc/yamabiko-<实例>.toml`
+  （每次启动由 UCI 生成，不要手改）；日志 `logread -e yamabiko`。
+- 控制 API 只监听 127.0.0.1（默认 9301 起按实例递增）。
+
+## 其它电脑怎么用
+
+代理填 `路由器LAN地址:实例端口`，类型 SOCKS5（或 HTTP）。
+域名要走远程 DNS（socks5h / 应用里的「远程解析」），DNS 才会进隧道。
+无 key 时私网设备直接可用；加了 device key 后，用户名随便填、密码填 `yb_...` key。
+生成 key：路由器上 `yamabiko -config /var/etc/yamabiko.toml -new-key pc`，
+把打印的 key 以 `pc=yb_...` 抄回 LuCI 对应实例的 Device keys 里。
+
+## 卸载
+
+```sh
+opkg remove luci-app-yamabiko
+```
+
+`/etc/config/yamabiko` 是 conffile，卸载后可能保留，手动删即可。
+
+## 许可证
+
+LuCI 页面与脚本为 MIT（见 LICENSE）。打包的 yamabiko 核心来自上游，
+为 PolyForm Noncommercial 1.0.0（见 `root/usr/share/yamabiko/LICENSE`），
+仅供个人非商业使用。
