@@ -1,0 +1,45 @@
+config yamabiko 'main'
+	# which instance's SOCKS port the core updater downloads through
+	# (instance name; empty = first enabled instance)
+	option update_via ''
+	option update_repo 'AFK-in-RL/yamabiko'
+
+# One instance = one SOCKS/HTTP port with its own server settings.
+# Add more in LuCI (Services -> Yamabiko -> Add), or copy this section.
+config instance
+	option name 'hk'
+	option enabled '0'
+	# exits: name=host:port, one list entry each (socks mode takes no nodes/subscriptions)
+	# list exit 'hk=hk.example.com:15300'
+	option active ''
+	option password ''
+	option socks_listen '0.0.0.0'
+	option socks_port '1080'
+	option inner_addr '10.9.0.2/24'
+	option transport 'udp'
+	option tcp_sni ''
+	option tcp_insecure '0'
+	option look 'none'
+	option look_name ''
+	option paths '4'
+	option mtu '1452'
+	option max_rate ''
+	option keepalive '15s'
+	option hop '10m'
+	option dns '1.1.1.1'
+	option fec_enabled '1'
+	option fec_gen '16'
+	option fec_min '1'
+	option fec_target '0.001'
+	option fec_harq '1'
+	option obfs_enabled '1'
+	option obfs_prefix 'tls'
+	option streams_tcp '1'
+	option streams_udp '0'
+	option control_enabled '1'
+	# empty control_port = 9301 + instance index
+	option control_port ''
+	option verbose '0'
+	# list socks_allow '100.64.0.0/10'
+	# list socks_no_key '192.168.1.50'
+	# list key 'pc=yb_...'
