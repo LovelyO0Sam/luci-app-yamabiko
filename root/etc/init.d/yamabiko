@@ -1,0 +1,214 @@
+#!/bin/sh /etc/rc.common
+# yamabiko client instances in SOCKS/HTTP mode only: no TUN, no routes, no
+# DNS changes on the router. Each UCI "instance" section is one SOCKS/HTTP
+# port with its own server settings; LAN devices point at listen:port.
+
+START=99
+STOP=10
+USE_PROCD=1
+
+PROG=/usr/bin/yamabiko
+
+toml_escape() {
+	printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'
+}
+
+list_append() {
+	local v
+	v="$(toml_escape "$1")"
+	[ -n "$LIST_OUT" ] && LIST_OUT="$LIST_OUT, "
+	LIST_OUT="$LIST_OUT\"$v\""
+}
+
+# device keys are list entries "name=yb_..." in the instance section
+key_append() {
+	local name="${1%%=*}" key="${1#*=}"
+	[ "$name" != "$1" ] && [ -n "$key" ] || return 0
+	case "$name" in *[!A-Za-z0-9_-]*)
+		logger -t yamabiko "skip socks key with bad name: $name"; return 0;;
+	esac
+	printf '%s = "%s"\n' "$name" "$(toml_escape "$key")" >> "$KEYS_TMP"
+}
+
+# generate_config <section> <index> ; sets CONF, returns 0 ok / 2 disabled / 1 bad
+generate_config() {
+	local section="$1" index="$2"
+	local enabled name password active socks_listen socks_port inner_addr transport
+	local tcp_sni tcp_insecure look look_name paths mtu max_rate keepalive dns
+	local fec_enabled fec_gen fec_min fec_target fec_harq obfs_enabled obfs_prefix hop
+	local streams_tcp streams_udp control_enabled control_port verbose
+
+	config_get_bool enabled "$section" enabled 0
+	[ "$enabled" = "1" ] || return 2
+	config_get name "$section" name "$section"
+	config_get password "$section" password
+	config_get active "$section" active
+	config_get socks_listen "$section" socks_listen 0.0.0.0
+	config_get socks_port "$section" socks_port 1080
+	config_get inner_addr "$section" inner_addr 10.9.0.2/24
+	config_get transport "$section" transport udp
+	config_get tcp_sni "$section" tcp_sni
+	config_get_bool tcp_insecure "$section" tcp_insecure 0
+	config_get look "$section" look none
+	config_get look_name "$section" look_name
+	config_get paths "$section" paths 4
+	config_get mtu "$section" mtu 1452
+	config_get max_rate "$section" max_rate
+	config_get keepalive "$section" keepalive 15s
+	config_get hop "$section" hop
+	config_get dns "$section" dns 1.1.1.1
+	config_get_bool fec_enabled "$section" fec_enabled 1
+	config_get fec_gen "$section" fec_gen 16
+	config_get fec_min "$section" fec_min 1
+	config_get fec_target "$section" fec_target 0.001
+	config_get_bool fec_harq "$section" fec_harq 1
+	config_get_bool obfs_enabled "$section" obfs_enabled 1
+	config_get obfs_prefix "$section" obfs_prefix tls
+	config_get_bool streams_tcp "$section" streams_tcp 1
+	config_get_bool streams_udp "$section" streams_udp 0
+	config_get_bool control_enabled "$section" control_enabled 1
+	config_get control_port "$section" control_port
+	config_get_bool verbose "$section" verbose 0
+	[ -n "$control_port" ] || control_port=$((9301 + index))
+
+	if [ -z "$password" ]; then
+		logger -t yamabiko "instance $name: password is empty, not starting"
+		return 1
+	fi
+	# one listen address:port per instance
+	case " $USED_LISTEN " in
+	*" $socks_listen:$socks_port "*)
+		logger -t yamabiko "instance $name: $socks_listen:$socks_port already used by another instance, skipping"
+		return 1;;
+	esac
+	USED_LISTEN="$USED_LISTEN $socks_listen:$socks_port"
+	case " $USED_INNER " in
+	*" $inner_addr "*)
+		logger -t yamabiko "instance $name: inner_addr $inner_addr also used by another instance (server -multi needs distinct addresses)";;
+	esac
+	USED_INNER="$USED_INNER $inner_addr"
+
+	LIST_OUT=""; config_list_foreach "$section" exit list_append
+	if [ -z "$LIST_OUT" ]; then
+		logger -t yamabiko "instance $name: no exit configured (name=host:port), not starting"
+		return 1
+	fi
+	local exits="$LIST_OUT"
+	LIST_OUT=""; config_list_foreach "$section" socks_allow list_append
+	local socks_allow="$LIST_OUT"
+	LIST_OUT=""; config_list_foreach "$section" socks_no_key list_append
+	local socks_no_key="$LIST_OUT"
+
+	mkdir -p /var/etc
+	CONF="/var/etc/yamabiko-$section.toml"
+	KEYS_TMP="$CONF.keys.tmp"
+	: > "$KEYS_TMP"
+	config_list_foreach "$section" key key_append
+	# legacy single-instance layout: keys were separate "key" sections
+	if [ "$section" = "main" ]; then
+		legacy_key() {
+			local n k
+			config_get n "$1" name; config_get k "$1" key
+			[ -n "$n" ] && [ -n "$k" ] && key_append "$n=$k"
+		}
+		config_foreach legacy_key key
+	fi
+
+	{
+		printf '# generated from /etc/config/yamabiko [%s] by /etc/init.d/yamabiko - do not edit\n' "$section"
+		printf 'password = "%s"\n' "$(toml_escape "$password")"
+		printf 'exits = [%s]\n' "$exits"
+		[ -n "$active" ] && printf 'active = "%s"\n' "$(toml_escape "$active")"
+		printf 'transport = "%s"\n' "$(toml_escape "$transport")"
+		# upstream rejects tcp-sni together with a look (name goes in look-name)
+		if [ "$look" = "none" ] || [ -z "$look" ]; then
+			[ -n "$tcp_sni" ] && printf 'tcp-sni = "%s"\n' "$(toml_escape "$tcp_sni")"
+			[ "$tcp_insecure" = "1" ] && printf 'tcp-insecure = true\n'
+		fi
+		if [ "$look" != "none" ] && [ -n "$look" ]; then
+			printf 'look = "%s"\n' "$(toml_escape "$look")"
+			[ -n "$look_name" ] && printf 'look-name = "%s"\n' "$(toml_escape "$look_name")"
+		fi
+		# SOCKS mode only: tun-addr is just the inner source address of the
+		# userspace stack; no TUN device, route or DNS of the router changes.
+		printf 'socks-listen = "%s:%s"\n' "$(toml_escape "$socks_listen")" "$socks_port"
+		printf 'tun-addr = "%s"\n' "$(toml_escape "$inner_addr")"
+		printf 'mtu = %s\n' "$mtu"
+		[ -n "$max_rate" ] && printf 'max-rate = "%s"\n' "$(toml_escape "$max_rate")"
+		printf 'keepalive = "%s"\n' "$(toml_escape "$keepalive")"
+		[ -n "$hop" ] && printf 'hop = "%s"\n' "$(toml_escape "$hop")"
+		printf 'paths = %s\nreorder = true\n' "$paths"
+		[ "$verbose" = "1" ] && printf 'verbose = true\n'
+		[ "$control_enabled" = "1" ] && printf 'control = "127.0.0.1:%s"\n' "$control_port"
+		printf '\n[fec]\n'
+		[ "$fec_enabled" = "1" ] && printf 'enabled = true\n' || printf 'enabled = false\n'
+		printf 'gen = %s\nmin = %s\ntarget = %s\n' "$fec_gen" "$fec_min" "$fec_target"
+		[ "$fec_harq" = "1" ] && printf 'harq = true\n' || printf 'harq = false\n'
+		printf '\n[obfs]\n'
+		if [ "$look" != "none" ] && [ -n "$look" ]; then
+			printf 'enabled = false\n'
+		elif [ "$obfs_enabled" = "1" ]; then
+			printf 'enabled = true\nprefix = "%s"\n' "$(toml_escape "$obfs_prefix")"
+		else
+			printf 'enabled = false\n'
+		fi
+		printf '\n[streams]\n'
+		[ "$streams_tcp" = "1" ] && printf 'tcp = true\n' || printf 'tcp = false\n'
+		[ "$streams_udp" = "1" ] && printf 'udp = true\n' || printf 'udp = false\n'
+		printf '\n[apps]\nenabled = false\nsmart-dns = "%s"\n' "$(toml_escape "$dns")"
+		if [ -n "$socks_allow" ] || [ -n "$socks_no_key" ]; then
+			printf '\n[socks]\n'
+			[ -n "$socks_allow" ] && printf 'allow = [%s]\n' "$socks_allow"
+			[ -n "$socks_no_key" ] && printf 'no-key = [%s]\n' "$socks_no_key"
+		fi
+		if [ -s "$KEYS_TMP" ]; then
+			printf '\n[socks-keys]\n'
+			cat "$KEYS_TMP"
+		fi
+	} > "$CONF.tmp"
+	rm -f "$KEYS_TMP"
+	chmod 600 "$CONF.tmp"
+	mv "$CONF.tmp" "$CONF"
+	# keep the old single-instance path working for -new-key etc.
+	[ "$index" = "0" ] && ln -sf "$CONF" /var/etc/yamabiko.toml
+	return 0
+}
+
+start_instance() {
+	local section="$1"
+	generate_config "$section" "$INSTANCE_INDEX"
+	local rc=$?
+	INSTANCE_INDEX=$((INSTANCE_INDEX + 1))
+	[ $rc -eq 2 ] && return 0
+	[ $rc -eq 0 ] || return 0
+	procd_open_instance "$section"
+	procd_set_param command "$PROG" -config "$CONF"
+	procd_set_param respawn 3600 5 5
+	procd_set_param stdout 1
+	procd_set_param stderr 1
+	procd_set_param file /etc/config/yamabiko
+	procd_close_instance
+}
+
+start_service() {
+	USED_LISTEN=""; USED_INNER=""; INSTANCE_INDEX=0
+	config_load yamabiko
+	local count=0
+	count_instances() { count=$((count + 1)); }
+	config_foreach count_instances instance
+	if [ "$count" -gt 0 ]; then
+		config_foreach start_instance instance
+	else
+		# legacy layout (pre multi-instance): main section is the instance
+		start_instance main
+	fi
+}
+
+service_triggers() {
+	procd_add_reload_trigger yamabiko
+}
+
+reload_service() {
+	stop
+	start
+}
