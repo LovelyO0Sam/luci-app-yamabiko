@@ -1,0 +1,18 @@
+{
+  "admin/services/yamabiko": {
+    "title": "Yamabiko",
+    "order": 60,
+    "action": {
+      "type": "view",
+      "path": "yamabiko"
+    },
+    "depends": {
+      "acl": [
+        "luci-app-yamabiko"
+      ],
+      "uci": {
+        "yamabiko": true
+      }
+    }
+  }
+}
