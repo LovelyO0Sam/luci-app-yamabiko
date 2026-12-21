@@ -8,7 +8,8 @@ OpenWrt LuCI 页面，只跑 **SOCKS5 / HTTP 代理模式**，给家里其它电
   只有主动连到 SOCKS/HTTP 端口的设备走 yamabiko -> tsubasa 出口。
 - **多实例**：LuCI 里点「添加实例」就能同时开多个端口，每个实例一套独立的
   服务器设置（exits/密码/transport/look/FEC/obfs/streams/监听端口…），
-  编辑弹窗里按 基本 / SOCKS入站 / 传输 / FEC·obfs·streams / 高级 分页签。
+  编辑弹窗里按 基本 / SOCKS入站 / 传输 / FEC·obfs·streams / 高级 分页签（页面中文）。
+  新增实例会自动继承第一个实例的设置，监听端口与隧道内地址自动递增，只需改名字/exits/密码。
 - SOCKS5 支持 UDP ASSOCIATE；SOCKS5 与 HTTP CONNECT 共用同一个端口。
 - 只接受路由器所在私网的连接（上游强制），误开端口转发也不会变成开放代理；
   可选给每台设备发 key（代理密码），或只给指定 IP 免 key。
@@ -27,7 +28,7 @@ OpenWrt LuCI 页面，只跑 **SOCKS5 / HTTP 代理模式**，给家里其它电
 从 [Releases](https://github.com/LovelyO0Sam/luci-app-yamabiko/releases) 下载 ipk：
 
 ```sh
-opkg install /tmp/luci-app-yamabiko_300.07-4_all.ipk
+opkg install /tmp/luci-app-yamabiko_300.07-5_all.ipk
 ```
 
 或 LuCI「系统 -> 软件包 -> 上传软件包」。装完刷新 LuCI，在「服务 -> Yamabiko」
@@ -36,7 +37,7 @@ opkg install /tmp/luci-app-yamabiko_300.07-4_all.ipk
 自己打包（不需要 SDK，会下载并校验官方核心）：
 
 ```sh
-./build_ipk.py 300.07-4
+./build_ipk.py 300.07-5
 ```
 
 也可以放进 OpenWrt SDK 的 `package/` 下用自带的 `Makefile` 编译。
@@ -47,6 +48,9 @@ opkg install /tmp/luci-app-yamabiko_300.07-4_all.ipk
   密码与服务器端 `TSUBASA_PASSWORD` 一致。
 - 多个实例监听端口必须不同；服务器用 `-multi` 时每个实例 inner address 也要不同
   （如 10.9.0.2/24、10.9.0.3/24）。
+- 端口跳跃：传输页签有 `hop`（默认 10m，每隔这么久换新源端口重建会话，连接不断；空=关）。
+  服务器监听端口范围（`tsubasa-tun -listen :15300-15307`）时 exits 填起始端口即可，
+  yamabiko 会在范围内试探并把流量切到丢包更少的端口，paths 是最多承载流量的路径数。
 - FEC / obfs / streams / look 必须与服务器端一致，例如服务器
   `tsubasa-tun -mode server -tun-addr 10.9.0.1/24 -gateway -fec -obfs -streams -multi`，
   或带 QUIC look：再加 `-look quic -look-site www.example.org:443`，
