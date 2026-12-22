@@ -56,12 +56,17 @@ function updateCore() {
 				var el = document.getElementById('yamabiko-update-log');
 				if (el)
 					el.textContent = log;
-				if (/^EXIT:/m.test(log) || tries > 90) {
+				var m = log.match(/^EXIT:(\d+)/m);
+				if (m || tries > 240) { /* 240 x 2s = 8min > download cap */
 					window.clearInterval(timer);
-					window.setTimeout(function() { location.reload(); }, 2500);
+					if (m && m[1] === '0') {
+						window.setTimeout(function() { location.reload(); }, 2500);
+					} else if (el) {
+						el.textContent = log + '\n' + (m ? _('更新失败，日志如上；旧核心未被替换（或已回滚）。') : _('等待超时，更新可能仍在后台进行，稍后刷新页面看核心版本。'));
+					}
 				}
 			}).catch(function() {
-				if (tries > 90)
+				if (tries > 240)
 					window.clearInterval(timer);
 			});
 		}, 2000);

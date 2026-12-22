@@ -19,6 +19,9 @@ OpenWrt LuCI 页面，只跑 **SOCKS5 / HTTP 代理模式**，给家里其它电
   （`opkg install curl ca-bundle`）。
 - 上游限制：SOCKS 模式只认 `exits`（`name=host:port`）+ 统一密码，
   **不支持 nodes / 订阅链接**（TUN 模式才支持）。
+- 内置核心 **310.29**（wire protocol 2）：**服务端 tsubasa-tun 必须同步升到
+  310 代**，310 客户端连 300/301 服务端建不了会话。配置字段与 300 代兼容，
+  旧 UCI 配置不用改。
 - 核心是官方 release 的 `linux-arm64` 静态二进制（SHA256 校验）；
   ipk 架构写 `all` 是为了绕开 QSDK 源 aarch64_cortex-a73 / a53 两种架构字符串，
   实际只适用于 aarch64 设备。
@@ -28,7 +31,7 @@ OpenWrt LuCI 页面，只跑 **SOCKS5 / HTTP 代理模式**，给家里其它电
 从 [Releases](https://github.com/LovelyO0Sam/luci-app-yamabiko/releases) 下载 ipk：
 
 ```sh
-opkg install /tmp/luci-app-yamabiko_300.07-5_all.ipk
+opkg install /tmp/luci-app-yamabiko_310.29-1_all.ipk
 ```
 
 或 LuCI「系统 -> 软件包 -> 上传软件包」。装完刷新 LuCI，在「服务 -> Yamabiko」
@@ -37,7 +40,7 @@ opkg install /tmp/luci-app-yamabiko_300.07-5_all.ipk
 自己打包（不需要 SDK，会下载并校验官方核心）：
 
 ```sh
-./build_ipk.py 300.07-5
+./build_ipk.py 310.29-1
 ```
 
 也可以放进 OpenWrt SDK 的 `package/` 下用自带的 `Makefile` 编译。

@@ -6,17 +6,17 @@ against the pinned hash below, same as Makefile PKG_HASH), assembles
 root/ + htdocs/ + core binary, and writes an OpenWrt ipk
 (gzipped tar of debian-binary + control.tar.gz + data.tar.gz).
 
-Usage: ./build_ipk.py [version-release]   e.g. ./build_ipk.py 300.07-5
+Usage: ./build_ipk.py [version-release]   e.g. ./build_ipk.py 310.29-1
 """
 import hashlib, io, os, pathlib, sys, tarfile, time, urllib.request
 
-CORE_VERSION = "300.07"
+CORE_VERSION = "310.29"
 CORE_TARBALL = f"yamabiko-{CORE_VERSION}-linux-arm64.tar.gz"
 CORE_URL = f"https://github.com/AFK-in-RL/yamabiko/releases/download/v{CORE_VERSION}/{CORE_TARBALL}"
-CORE_SHA256 = "ab775a78a31c4aa351fbe73d0ea224d2bde4a1f9f789782d6044d5bf132a1cba"
+CORE_SHA256 = "bb0856f1613292828a5ac7b94675ad4c324d102eaac9db296aa95238f6938232"
 
 repo = pathlib.Path(__file__).resolve().parent
-version = sys.argv[1] if len(sys.argv) > 1 else f"{CORE_VERSION}-4"
+version = sys.argv[1] if len(sys.argv) > 1 else f"{CORE_VERSION}-1"
 out = repo / f"luci-app-yamabiko_{version}_all.ipk"
 cache = repo / ".cache"
 cache.mkdir(exist_ok=True)

@@ -63,7 +63,7 @@ pick_proxy() {
 }
 
 fetch() { # fetch <url> <outfile>
-	curl -fsSL --connect-timeout 15 --max-time 300 \
+	curl -fsSL --connect-timeout 15 --max-time 600 --speed-limit 1024 --speed-time 60 \
 		--socks5-hostname "$PROXY_AUTH$PROXY" -o "$2" "$1"
 }
 
@@ -149,14 +149,31 @@ do_update() {
 
 case "$1" in
 	check) do_check;;
-	run) do_update;;
+	run)
+		trap 'echo "EXIT:$?" >> "$LOG"; rm -f /tmp/yamabiko-update.pid' EXIT
+		do_update
+		;;
 	start)
-		if [ -f /tmp/yamabiko-update.pid ] && kill -0 "$(cat /tmp/yamabiko-update.pid)" 2>/dev/null; then
-			echo "update already running"
-			exit 0
+		# stale pid guard: only trust it if that process really is us
+		if [ -f /tmp/yamabiko-update.pid ]; then
+			oldpid="$(cat /tmp/yamabiko-update.pid 2>/dev/null)"
+			if [ -n "$oldpid" ] && kill -0 "$oldpid" 2>/dev/null &&
+			   grep -q yamabiko-update "/proc/$oldpid/cmdline" 2>/dev/null; then
+				echo "update already running (pid $oldpid)"
+				exit 0
+			fi
+			rm -f /tmp/yamabiko-update.pid
 		fi
 		: > "$LOG"
-		( do_update >> "$LOG" 2>&1; echo "EXIT:$?" >> "$LOG" ) &
+		# Detach fully: rpcd fs.exec waits for EOF on our stdout pipe, so the
+		# background updater must not inherit it (that was the XHR timeout:
+		# the request hung until the whole download finished). setsid +
+		# </dev/null >/dev/null, log goes only to $LOG via the inner redirect.
+		if command -v setsid >/dev/null; then
+			setsid "$0" run </dev/null >>"$LOG" 2>&1 &
+		else
+			nohup "$0" run </dev/null >>"$LOG" 2>&1 &
+		fi
 		echo $! > /tmp/yamabiko-update.pid
 		echo "update started, log: $LOG"
 		;;
