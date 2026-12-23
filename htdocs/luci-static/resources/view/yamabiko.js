@@ -14,6 +14,89 @@ var callServiceList = rpc.declare({
 	expect: { '': {} }
 });
 
+/* Core stdout/stderr go to syslog via procd (stdout/stderr 1 in the init
+   script); read them back through ubus log and filter to yamabiko. */
+var callLogRead = rpc.declare({
+	object: 'log',
+	method: 'read',
+	params: [ 'lines', 'stream', 'oneshot' ],
+	expect: { log: [] }
+});
+
+function renderLogPanel(serviceData) {
+	var inst = serviceData && serviceData.yamabiko && serviceData.yamabiko.instances;
+	var sel = E('select', { 'class': 'cbi-input-select', 'style': 'width:auto' }, [
+		E('option', { 'value': 'all' }, [ _('全部实例（核心日志）') ]),
+		E('option', { 'value': 'update' }, [ _('核心更新日志') ])
+	]);
+	if (inst) for (var k in inst) if (inst[k].pid)
+		sel.appendChild(E('option', { 'value': String(inst[k].pid) },
+			[ _('实例 %s (PID %d)').format(k, inst[k].pid) ]));
+	var auto = E('input', { 'type': 'checkbox' });
+	var pre = E('pre', {
+		'style': 'white-space:pre-wrap;word-break:break-all;height:420px;overflow:auto;' +
+			'font-family:monospace;font-size:12px;line-height:1.45'
+	}, [ _('加载中…') ]);
+	var timer = null;
+
+	function show(text) {
+		pre.textContent = text || _('（暂无日志）');
+		pre.scrollTop = pre.scrollHeight;
+	}
+	function refresh() {
+		if (sel.value === 'update') {
+			fs.read('/tmp/yamabiko-update.log').then(show).catch(function() {
+				show(_('（暂无更新日志，还没运行过核心更新）'));
+			});
+			return;
+		}
+		callLogRead(2000, false, true).then(function(entries) {
+			var pid = sel.value !== 'all' ? '[' + sel.value + ']' : null;
+			var lines = (entries || []).filter(function(e) {
+				var src = String(e.source || ''), msg = String(e.msg || '');
+				if (src.indexOf('yamabiko') < 0 && msg.indexOf('yamabiko') < 0)
+					return false;
+				return !pid || src.indexOf(pid) >= 0;
+			}).slice(-200).map(function(e) {
+				var t = new Date((e.time || 0) * 1000);
+				var hh = ('0' + t.getHours()).slice(-2), mm = ('0' + t.getMinutes()).slice(-2),
+				    ss = ('0' + t.getSeconds()).slice(-2);
+				return hh + ':' + mm + ':' + ss + ' ' + (e.source || '') + ': ' + (e.msg || '');
+			});
+			show(lines.join('\n'));
+		}).catch(function(err) { show(String(err)); });
+	}
+	sel.addEventListener('change', refresh);
+	auto.addEventListener('change', function() {
+		if (timer) { window.clearInterval(timer); timer = null; }
+		if (auto.checked) {
+			refresh();
+			timer = window.setInterval(function() {
+				if (!document.contains(pre)) {
+					window.clearInterval(timer); timer = null; return;
+				}
+				refresh();
+			}, 5000);
+		}
+	});
+	window.setTimeout(refresh, 0);
+	return E('div', { 'class': 'cbi-value' }, [
+		E('label', { 'class': 'cbi-value-title' }, [ _('日志') ]),
+		E('div', { 'class': 'cbi-value-field' }, [
+			E('div', { 'style': 'display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:6px' }, [
+				sel,
+				E('button', { 'class': 'btn cbi-button-action', 'click': refresh }, [ _('刷新') ]),
+				E('label', { 'style': 'display:inline-flex;gap:4px;align-items:center' },
+					[ auto, _('自动刷新（5 秒）') ])
+			]),
+			pre,
+			E('div', { 'class': 'cbi-value-description' }, [
+				_('核心日志来自系统日志（procd 转发 stdout/stderr），最近 200 行；多实例按 PID 过滤，重启后 PID 变化请选「全部实例」。排查连接问题（如 faketcp 不通）时，先在实例「高级」页签打开「详细日志」并重启实例，再回来刷新看握手/报错。日志可能含服务器地址，仅在本页显示。')
+			])
+		])
+	]);
+}
+
 function serviceAction(action) {
 	return fs.exec('/etc/init.d/yamabiko', [ action ]).then(function(res) {
 		if (res.code !== 0)
@@ -441,6 +524,12 @@ return view.extend({
 			if (!tableCols[opt.option])
 				opt.modalonly = true;
 		});
+
+		/* ---- log viewer ---- */
+		s = m.section(form.NamedSection, 'main', 'yamabiko', _('日志'));
+		s.addremove = false;
+		o = s.option(form.DummyValue, '_log');
+		o.render = function() { return renderLogPanel(serviceData); };
 
 		return m.render();
 	}

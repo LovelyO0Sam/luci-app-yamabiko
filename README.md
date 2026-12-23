@@ -13,6 +13,7 @@ OpenWrt LuCI 页面，只跑 **SOCKS5 / HTTP 代理模式**，给家里其它电
 - SOCKS5 支持 UDP ASSOCIATE；SOCKS5 与 HTTP CONNECT 共用同一个端口。
 - 只接受路由器所在私网的连接（上游强制），误开端口转发也不会变成开放代理；
   可选给每台设备发 key（代理密码），或只给指定 IP 免 key。
+- **日志**：页面底部「日志」面板显示核心日志最近 200 行（系统日志过滤，多实例按 PID 区分），可手动/自动（5 秒）刷新，也可看核心更新日志。排查连接问题先在实例「高级」打开「详细日志」重启后再看。
 - **更新核心**：页面上有「检查核心更新 / 立即更新核心」，通过自己某个实例的
   SOCKS 端口去 GitHub 下载最新 yamabiko release，校验 SHA256 后替换
   `/usr/bin/yamabiko`（旧核心留 `.bak`）并重启服务。需要 `curl` + `ca-bundle`
@@ -31,7 +32,7 @@ OpenWrt LuCI 页面，只跑 **SOCKS5 / HTTP 代理模式**，给家里其它电
 从 [Releases](https://github.com/LovelyO0Sam/luci-app-yamabiko/releases) 下载 ipk：
 
 ```sh
-opkg install /tmp/luci-app-yamabiko_310.34-3_all.ipk
+opkg install /tmp/luci-app-yamabiko_310.34-4_all.ipk
 ```
 
 或 LuCI「系统 -> 软件包 -> 上传软件包」。装完刷新 LuCI，在「服务 -> Yamabiko」
@@ -40,7 +41,7 @@ opkg install /tmp/luci-app-yamabiko_310.34-3_all.ipk
 自己打包（不需要 SDK，会下载并校验官方核心）：
 
 ```sh
-./build_ipk.py 310.34-3
+./build_ipk.py 310.34-4
 ```
 
 也可以放进 OpenWrt SDK 的 `package/` 下用自带的 `Makefile` 编译。

@@ -8,6 +8,9 @@
       "ubus": {
         "service": [
           "list"
+        ],
+        "log": [
+          "read"
         ]
       },
       "file": {
