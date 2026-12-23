@@ -47,7 +47,15 @@ function checkCore() {
 }
 
 function updateCore() {
-	return fs.exec('/usr/libexec/yamabiko-update', [ 'start' ]).then(function(res) {
+	/* Do not let a hung fs.exec XHR swallow a started update: race a 5s
+	   timeout, and on timeout/error go straight to log polling. */
+	var started = fs.exec('/usr/libexec/yamabiko-update', [ 'start' ]);
+	var timeout = new Promise(function(resolve) {
+		window.setTimeout(function() { resolve({ stdout: _('更新已启动（启动请求超时，改为轮询日志）…') }); }, 5000);
+	});
+	return Promise.race([ started, timeout ]).catch(function() {
+		return { stdout: _('更新可能已启动，轮询日志…') };
+	}).then(function(res) {
 		var tries = 0;
 		ui.showModal(_('更新核心…'), [ E('pre', { 'id': 'yamabiko-update-log', 'style': 'white-space:pre-wrap;max-height:50vh;overflow:auto' }, res.stdout || '') ]);
 		var timer = window.setInterval(function() {
@@ -70,8 +78,6 @@ function updateCore() {
 					window.clearInterval(timer);
 			});
 		}, 2000);
-	}).catch(function(err) {
-		showOutput(_('更新核心'), String(err));
 	});
 }
 

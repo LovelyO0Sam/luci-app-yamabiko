@@ -114,7 +114,7 @@ do_update() {
 		log "FAIL download failed"
 		rm -rf "$tmp"; return 1
 	fi
-	want="$(awk -v f="$tar" '$2 == f {print $1}' "$tmp/$sums")"
+	want="$(awk -v f="$tar" '{n=$2; sub(/^\*/,"",n)} n == f {print $1}' "$tmp/$sums")"
 	got="$(sha256sum "$tmp/$tar" | awk '{print $1}')"
 	if [ -z "$want" ] || [ "$want" != "$got" ]; then
 		log "FAIL sha256 mismatch (want $want, got $got), not installing"
@@ -150,6 +150,7 @@ do_update() {
 case "$1" in
 	check) do_check;;
 	run)
+		echo $$ > /tmp/yamabiko-update.pid
 		trap 'echo "EXIT:$?" >> "$LOG"; rm -f /tmp/yamabiko-update.pid' EXIT
 		do_update
 		;;
@@ -169,12 +170,11 @@ case "$1" in
 		# background updater must not inherit it (that was the XHR timeout:
 		# the request hung until the whole download finished). setsid +
 		# </dev/null >/dev/null, log goes only to $LOG via the inner redirect.
-		if command -v setsid >/dev/null; then
-			setsid "$0" run </dev/null >>"$LOG" 2>&1 &
-		else
-			nohup "$0" run </dev/null >>"$LOG" 2>&1 &
-		fi
-		echo $! > /tmp/yamabiko-update.pid
+		# Double-fork: intermediate subshell exits at once so nothing in
+		# our process group / pipe survives; run writes its own pid file.
+		( setsid "$0" run </dev/null >>"$LOG" 2>&1 & ) </dev/null >/dev/null 2>&1
+		# brief wait for run to write pid (not required for correctness)
+		i=0; while [ ! -f /tmp/yamabiko-update.pid ] && [ $i -lt 20 ]; do sleep 0.1 2>/dev/null || sleep 1; i=$((i+1)); done
 		echo "update started, log: $LOG"
 		;;
 	*) echo "usage: $0 check|start|run" >&2; exit 1;;
