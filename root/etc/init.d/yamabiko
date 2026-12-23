@@ -35,7 +35,7 @@ generate_config() {
 	local section="$1" index="$2"
 	local enabled name password active socks_listen socks_port inner_addr transport
 	local tcp_sni tcp_insecure look look_name paths mtu max_rate keepalive dns
-	local fec_enabled fec_gen fec_min fec_target fec_harq obfs_enabled obfs_prefix hop
+	local fec_enabled fec_gen fec_min fec_target fec_harq obfs_enabled obfs_prefix hop route_ipv6
 	local streams_tcp streams_udp control_enabled control_port verbose
 
 	config_get_bool enabled "$section" enabled 0
@@ -57,6 +57,7 @@ generate_config() {
 	config_get keepalive "$section" keepalive 15s
 	config_get hop "$section" hop
 	config_get dns "$section" dns 1.1.1.1
+	config_get route_ipv6 "$section" route_ipv6 block
 	config_get_bool fec_enabled "$section" fec_enabled 1
 	config_get fec_gen "$section" fec_gen 16
 	config_get fec_min "$section" fec_min 1
@@ -155,6 +156,7 @@ generate_config() {
 		printf '\n[streams]\n'
 		[ "$streams_tcp" = "1" ] && printf 'tcp = true\n' || printf 'tcp = false\n'
 		[ "$streams_udp" = "1" ] && printf 'udp = true\n' || printf 'udp = false\n'
+		printf '\n[route]\nipv6 = "%s"\n' "$(toml_escape "$route_ipv6")"
 		printf '\n[apps]\nenabled = false\nsmart-dns = "%s"\n' "$(toml_escape "$dns")"
 		if [ -n "$socks_allow" ] || [ -n "$socks_no_key" ]; then
 			printf '\n[socks]\n'

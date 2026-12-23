@@ -160,19 +160,26 @@ return view.extend({
 			var existing = uci.sections('yamabiko', 'instance') || [];
 			var section_id = this.map.data.add('yamabiko', 'instance');
 			var tpl = existing.length ? existing[0] : null;
-			var maxPort = 0, maxInner = 1, innerBase = null;
+			var maxPort = 0, maxInner = 1, innerBase = null, inner6 = null, maxInner6 = 1;
 			existing.forEach(function(sec) {
 				var p = parseInt(sec.socks_port, 10);
 				if (p > maxPort) maxPort = p;
-				var m = String(sec.inner_addr || '').match(/^(\d+\.\d+\.\d+)\.(\d+)\/(\d+)$/);
+				var parts = String(sec.inner_addr || '').split(',');
+				var m = (parts[0] || '').trim().match(/^(\d+\.\d+\.\d+)\.(\d+)\/(\d+)$/);
 				if (m) {
 					innerBase = m[1] + '.';
 					if (parseInt(m[2], 10) > maxInner) maxInner = parseInt(m[2], 10);
 				}
+				var m6 = (parts[1] || '').trim().match(/^([0-9a-fA-F:]*::)([0-9a-fA-F]+)\/(\d+)$/);
+				if (m6) {
+					inner6 = m6[1];
+					var v6 = parseInt(m6[2], 16);
+					if (v6 > maxInner6) maxInner6 = v6;
+				}
 			});
 			var copy = [ 'socks_listen', 'transport', 'tcp_sni', 'tcp_insecure',
 				'look', 'look_name', 'paths', 'mtu', 'max_rate', 'keepalive',
-				'hop', 'dns', 'fec_enabled', 'fec_gen', 'fec_min', 'fec_target',
+				'hop', 'dns', 'route_ipv6', 'fec_enabled', 'fec_gen', 'fec_min', 'fec_target',
 				'fec_harq', 'obfs_enabled', 'obfs_prefix', 'streams_tcp',
 				'streams_udp', 'control_enabled', 'verbose',
 				'socks_allow', 'socks_no_key' ];
@@ -182,8 +189,16 @@ return view.extend({
 			});
 			uci.set('yamabiko', section_id, 'enabled', '1');
 			uci.set('yamabiko', section_id, 'socks_port', String(maxPort ? maxPort + 1 : 1080));
-			if (innerBase)
-				uci.set('yamabiko', section_id, 'inner_addr', innerBase + (maxInner + 1) + '/24');
+			if (innerBase) {
+				var ia = innerBase + (maxInner + 1) + '/24';
+				if (inner6)
+					ia += ',' + inner6 + (maxInner6 + 1).toString(16) + '/64';
+				uci.set('yamabiko', section_id, 'inner_addr', ia);
+			} else if (tpl && tpl.inner_addr) {
+				// cannot auto-increment: keep template value; the duplicate
+				// inner_addr check in the init script will warn on conflict
+				uci.set('yamabiko', section_id, 'inner_addr', tpl.inner_addr);
+			}
 			var mapNode = this.getPreviousModalMap ? this.getPreviousModalMap() : null;
 			var prevMap = mapNode ? dom.findClassInstance(mapNode) : this.map;
 			prevMap.addedSection = section_id;
@@ -235,9 +250,26 @@ return view.extend({
 		o.rmempty = false;
 
 		o = s.taboption('basic', form.Value, 'inner_addr', _('隧道内地址'),
-			_('本实例在隧道内的地址（只是用户态协议栈，不建 TUN）。服务器用 -multi 时每个实例必须不同，如 10.9.0.2/24、10.9.0.3/24；新增实例会自动递增。'));
-		o.datatype = 'cidr4';
+			_('本实例在隧道内的地址（只是用户态协议栈，不建 TUN）。服务器用 -multi 时每个实例必须不同，如 10.9.0.2/24、10.9.0.3/24；新增实例会自动递增。' +
+			  'IPv6 走隧道时写双栈：IPv4,IPv6，如 10.77.0.2/24,fd77::2/64（须在服务器 -tun-addr 的 IPv6 网段内，如服务器 10.77.0.1/24,fd77::1/64），并把下面「IPv6 模式」设为 tunnel。'));
 		o.default = '10.9.0.2/24';
+		o.validate = function(section_id, value) {
+			if (!value)
+				return true;
+			var parts = String(value).split(',').map(function(x) { return x.trim(); });
+			if (parts.length > 2 || !/^\d+\.\d+\.\d+\.\d+\/\d+$/.test(parts[0]))
+				return _('隧道内地址格式：IPv4 CIDR，或双栈 IPv4,IPv6，如 10.77.0.2/24,fd77::2/64');
+			if (parts.length == 2 && !/^[0-9a-fA-F:]+\/\d+$/.test(parts[1]))
+				return _('第二个地址必须是 IPv6 CIDR，如 fd77::2/64');
+			return true;
+		};
+
+		o = s.taboption('basic', form.ListValue, 'route_ipv6', _('IPv6 模式'),
+			_('block（上游默认）：拒绝 IPv6，应用回退 IPv4；direct：IPv6 不走隧道直连；tunnel：IPv6 走隧道（隧道内地址须写双栈，服务器须开 IPv6 网关，如 -tun-addr 10.77.0.1/24,fd77::1/64）。SOCKS 模式下 tunnel 才让代理的 IPv6 目标经隧道出去。'));
+		o.value('block', _('block：拒绝 IPv6（默认）'));
+		o.value('direct', _('direct：IPv6 直连不走隧道'));
+		o.value('tunnel', _('tunnel：IPv6 走隧道'));
+		o.default = 'block';
 
 		o = s.taboption('socks', form.Value, 'socks_listen', _('监听地址'),
 			_('0.0.0.0 = 所有接口（上游仍只接受路由器所在私网，WAN 入站默认被防火墙拒绝）。填路由器 LAN 地址则只绑内网。'));
@@ -305,9 +337,16 @@ return view.extend({
 		o.datatype = 'range(576,9000)';
 		o.default = '1452';
 
-		o = s.taboption('transport', form.Value, 'max_rate', _('上传限速'),
-			_('你的上行带宽，如 30M。空 = 不限。'));
-		o.placeholder = '30M';
+		o = s.taboption('transport', form.Value, 'max_rate', _('上传限速 max-rate'),
+			_('客户端 max-rate：本端往服务器方向（你的上传）的速率上限，如 70M。空 = 不限。下载方向由服务器的 -max-rate 控制，两边各管一个方向：如服务器 -max-rate 70M 限你的下载，这里填 70M 限你的上传。'));
+		o.placeholder = '70M';
+		o.validate = function(section_id, value) {
+			if (!value)
+				return true;
+			if (!/^\d+(\.\d+)?[KMGkmg]?$/.test(String(value).trim()))
+				return _('限速格式如 70M、30M、1G（空 = 不限）');
+			return true;
+		};
 		o.rmempty = true;
 
 		o = s.taboption('transport', form.Value, 'keepalive', _('保活 keepalive'));

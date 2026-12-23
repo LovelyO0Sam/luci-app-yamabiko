@@ -2,7 +2,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-yamabiko
 PKG_VERSION:=310.34
-PKG_RELEASE:=1
+PKG_RELEASE:=2
 
 # The core is the official static linux-arm64 binary from upstream releases.
 # It is aarch64-only; the LuCI package itself is architecture independent.

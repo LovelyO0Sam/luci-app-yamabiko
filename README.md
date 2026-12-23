@@ -31,7 +31,7 @@ OpenWrt LuCI 页面，只跑 **SOCKS5 / HTTP 代理模式**，给家里其它电
 从 [Releases](https://github.com/LovelyO0Sam/luci-app-yamabiko/releases) 下载 ipk：
 
 ```sh
-opkg install /tmp/luci-app-yamabiko_310.34-1_all.ipk
+opkg install /tmp/luci-app-yamabiko_310.34-2_all.ipk
 ```
 
 或 LuCI「系统 -> 软件包 -> 上传软件包」。装完刷新 LuCI，在「服务 -> Yamabiko」
@@ -40,7 +40,7 @@ opkg install /tmp/luci-app-yamabiko_310.34-1_all.ipk
 自己打包（不需要 SDK，会下载并校验官方核心）：
 
 ```sh
-./build_ipk.py 310.34-1
+./build_ipk.py 310.34-2
 ```
 
 也可以放进 OpenWrt SDK 的 `package/` 下用自带的 `Makefile` 编译。
@@ -51,6 +51,11 @@ opkg install /tmp/luci-app-yamabiko_310.34-1_all.ipk
   密码与服务器端 `TSUBASA_PASSWORD` 一致。
 - 多个实例监听端口必须不同；服务器用 `-multi` 时每个实例 inner address 也要不同
   （如 10.9.0.2/24、10.9.0.3/24）。
+- 上传限速 `max-rate`（传输页签，如 `70M`，空=不限）：客户端管上传方向，
+  下载方向由服务器 `-max-rate` 管，两边各管一个方向。
+- IPv6：基本页签「IPv6 模式」`block`（默认，拒绝）/`direct`（直连）/`tunnel`（走隧道）。
+  tunnel 时隧道内地址写双栈 `10.77.0.2/24,fd77::2/64`，服务器须开 IPv6 网关
+  （如 `-tun-addr 10.77.0.1/24,fd77::1/64`）；新增实例双栈地址自动递增。
 - 端口跳跃：传输页签有 `hop`（默认 10m，每隔这么久换新源端口重建会话，连接不断；空=关）。
   服务器监听端口范围（`tsubasa-tun -listen :15300-15307`）时 exits 填起始端口即可，
   yamabiko 会在范围内试探并把流量切到丢包更少的端口，paths 是最多承载流量的路径数。

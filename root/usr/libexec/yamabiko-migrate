@@ -12,7 +12,7 @@ sec="$(uci add yamabiko instance)"
 
 for opt in enabled active password socks_listen socks_port inner_addr \
 	transport tcp_sni tcp_insecure look look_name paths mtu max_rate \
-	keepalive hop dns fec_enabled fec_gen fec_min fec_target fec_harq \
+	keepalive hop dns route_ipv6 fec_enabled fec_gen fec_min fec_target fec_harq \
 	obfs_enabled obfs_prefix streams_tcp streams_udp control_enabled \
 	control_port verbose; do
 	val="$(uci -q get "yamabiko.main.$opt")" || continue

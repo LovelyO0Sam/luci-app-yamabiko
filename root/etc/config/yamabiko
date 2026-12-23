@@ -24,6 +24,8 @@ config instance
 	option paths '4'
 	option mtu '1452'
 	option max_rate ''
+	# block (upstream default) | direct | tunnel (needs dual-stack inner_addr)
+	option route_ipv6 'block'
 	option keepalive '15s'
 	option hop '10m'
 	option dns '1.1.1.1'
