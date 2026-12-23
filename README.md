@@ -31,7 +31,7 @@ OpenWrt LuCI 页面，只跑 **SOCKS5 / HTTP 代理模式**，给家里其它电
 从 [Releases](https://github.com/LovelyO0Sam/luci-app-yamabiko/releases) 下载 ipk：
 
 ```sh
-opkg install /tmp/luci-app-yamabiko_310.34-2_all.ipk
+opkg install /tmp/luci-app-yamabiko_310.34-3_all.ipk
 ```
 
 或 LuCI「系统 -> 软件包 -> 上传软件包」。装完刷新 LuCI，在「服务 -> Yamabiko」
@@ -40,13 +40,15 @@ opkg install /tmp/luci-app-yamabiko_310.34-2_all.ipk
 自己打包（不需要 SDK，会下载并校验官方核心）：
 
 ```sh
-./build_ipk.py 310.34-2
+./build_ipk.py 310.34-3
 ```
 
 也可以放进 OpenWrt SDK 的 `package/` 下用自带的 `Makefile` 编译。
 
 ## 配置要点
 
+- 传输页可调 `report`（路径报告间隔，空=上游默认关闭，多路径建议 `2s` 加快选路）、
+  `policy`（auto/padup/split，默认 auto）、`calibrate`（默认开）、`reorder`（默认开）。
 - 每个实例：Exits 一行一个 `hk=hk.example.com:15300`，多个自动故障切换；
   密码与服务器端 `TSUBASA_PASSWORD` 一致。
 - 多个实例监听端口必须不同；服务器用 `-multi` 时每个实例 inner address 也要不同

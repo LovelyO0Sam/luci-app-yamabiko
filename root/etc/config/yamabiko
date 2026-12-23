@@ -26,6 +26,11 @@ config instance
 	option max_rate ''
 	# block (upstream default) | direct | tunnel (needs dual-stack inner_addr)
 	option route_ipv6 'block'
+	# empty report = upstream default (off); e.g. '2s' speeds path selection
+	option report ''
+	option policy 'auto'
+	option calibrate '1'
+	option reorder '1'
 	option keepalive '15s'
 	option hop '10m'
 	option dns '1.1.1.1'

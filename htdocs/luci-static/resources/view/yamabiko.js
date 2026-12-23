@@ -179,7 +179,7 @@ return view.extend({
 			});
 			var copy = [ 'socks_listen', 'transport', 'tcp_sni', 'tcp_insecure',
 				'look', 'look_name', 'paths', 'mtu', 'max_rate', 'keepalive',
-				'hop', 'dns', 'route_ipv6', 'fec_enabled', 'fec_gen', 'fec_min', 'fec_target',
+				'hop', 'dns', 'route_ipv6', 'report', 'policy', 'calibrate', 'reorder', 'fec_enabled', 'fec_gen', 'fec_min', 'fec_target',
 				'fec_harq', 'obfs_enabled', 'obfs_prefix', 'streams_tcp',
 				'streams_udp', 'control_enabled', 'verbose',
 				'socks_allow', 'socks_no_key' ];
@@ -357,6 +357,33 @@ return view.extend({
 		o.placeholder = '10m';
 		o.default = '10m';
 		o.rmempty = true;
+
+		o = s.taboption('transport', form.Value, 'report', _('路径报告间隔 report'),
+			_('每隔这么久向对端汇报各路径的到达/丢包，多路径自动选路靠它判定。填 2s 可加快坏路径切换（背景多路径场景建议）；空 = 上游默认（关闭报告，选路判定最慢）。如 2s、500ms、1m。'));
+		o.placeholder = '2s';
+		o.validate = function(section_id, value) {
+			if (!value)
+				return true;
+			if (!/^(\d+(\.\d+)?(ns|us|µs|ms|s|m|h))+$/.test(String(value).trim()))
+				return _('时长格式如 2s、500ms、1m30s（空 = 上游默认关闭）');
+			return true;
+		};
+		o.rmempty = true;
+
+		o = s.taboption('transport', form.ListValue, 'policy', _('包长策略 policy'),
+			_('避开线路丢包长度窗口的方式：auto 自动（默认）；padup 把包填充到窗口之上；split 把包拆到窗口之下。'));
+		o.value('auto', _('auto：自动（默认）'));
+		o.value('padup', _('padup：填充避开丢包窗口'));
+		o.value('split', _('split：拆分避开丢包窗口'));
+		o.default = 'auto';
+
+		o = s.taboption('transport', form.Flag, 'calibrate', _('自校准 calibrate'),
+			_('自动探测线路的丢包长度窗口并避开（上游默认开）。'));
+		o.default = '1';
+
+		o = s.taboption('transport', form.Flag, 'reorder', _('重排整理 reorder'),
+			_('把乱序到达的包重新排序再交给内层连接，避免内层 TCP 误判丢包重传（上游默认开，接收端本地生效，不需要服务器配合）。'));
+		o.default = '1';
 
 		o = s.taboption('transport', form.Value, 'dns', _('隧道 DNS'),
 			_('代理远程解析域名时，通过隧道询问的 DNS。'));
