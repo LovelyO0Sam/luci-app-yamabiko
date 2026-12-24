@@ -412,9 +412,10 @@ return view.extend({
 		o.rmempty = true;
 
 		o = s.taboption('transport', form.Value, 'paths', _('路径数 paths'),
-			_('到服务器的并行路径数（仅 UDP）。服务器监听端口范围时，yamabiko 会在范围内多开一条试探路径，自动把流量切到丢包更少的端口。丢包长途线路建议 4。'));
+			_('到服务器的并行路径数，仅 UDP / Auto / TCP 多路径有效；Fake-TCP 与 Fake-TCP auto 上游只允许 1 条，填大于 1 也会按 1 生效（不会启动失败）。服务器监听端口范围时，yamabiko 会在范围内多开一条试探路径，自动把流量切到丢包更少的端口。丢包长途线路建议 4。留空 = 上游默认 1。'));
 		o.datatype = 'range(1,16)';
-		o.default = '4';
+		o.placeholder = '4';
+		o.rmempty = true;
 
 		o = s.taboption('transport', form.Value, 'mtu', _('线路 MTU'));
 		o.datatype = 'range(576,9000)';

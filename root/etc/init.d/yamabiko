@@ -52,7 +52,7 @@ generate_config() {
 	config_get_bool tcp_insecure "$section" tcp_insecure 0
 	config_get look "$section" look none
 	config_get look_name "$section" look_name
-	config_get paths "$section" paths 4
+	config_get paths "$section" paths
 	config_get mtu "$section" mtu 1452
 	config_get max_rate "$section" max_rate
 	config_get keepalive "$section" keepalive 15s
@@ -143,7 +143,19 @@ generate_config() {
 		[ -n "$max_rate" ] && printf 'max-rate = "%s"\n' "$(toml_escape "$max_rate")"
 		printf 'keepalive = "%s"\n' "$(toml_escape "$keepalive")"
 		[ -n "$hop" ] && printf 'hop = "%s"\n' "$(toml_escape "$hop")"
-		printf 'paths = %s\n' "$paths"
+		# upstream 310.34: several paths need UDP; faketcp/faketcp-auto
+		# reject paths>1 at startup (crash loop). Force 1 there whatever
+		# UCI holds (incl. inherited/deleted-then-defaulted values).
+		# udp/auto/tcp accept multipath. Empty paths = upstream default.
+		case "$transport" in
+		faketcp|faketcp-auto)
+			printf 'paths = 1\n';;
+		*)
+			case "$paths" in
+			''|*[!0-9]*) ;;
+			*) printf 'paths = %s\n' "$paths";;
+			esac;;
+		esac
 		[ -n "$report" ] && printf 'report = "%s"\n' "$(toml_escape "$report")"
 		printf 'policy = "%s"\n' "$(toml_escape "$policy")"
 		[ "$calibrate" = "1" ] && printf 'calibrate = true\n' || printf 'calibrate = false\n'
