@@ -36,7 +36,7 @@ generate_config() {
 	local enabled name password active socks_listen socks_port inner_addr transport
 	local tcp_sni tcp_insecure look look_name paths mtu max_rate keepalive dns
 	local fec_enabled fec_gen fec_min fec_target fec_harq obfs_enabled obfs_prefix hop route_ipv6
-	local report policy calibrate reorder
+	local report policy calibrate reorder conn_window reorder_hold reorder_depth
 	local streams_tcp streams_udp control_enabled control_port verbose
 
 	config_get_bool enabled "$section" enabled 0
@@ -63,6 +63,9 @@ generate_config() {
 	config_get policy "$section" policy auto
 	config_get_bool calibrate "$section" calibrate 1
 	config_get_bool reorder "$section" reorder 1
+	config_get conn_window "$section" conn_window
+	config_get reorder_hold "$section" reorder_hold
+	config_get reorder_depth "$section" reorder_depth
 	config_get_bool fec_enabled "$section" fec_enabled 1
 	config_get fec_gen "$section" fec_gen 16
 	config_get fec_min "$section" fec_min 1
@@ -141,6 +144,7 @@ generate_config() {
 		printf 'tun-addr = "%s"\n' "$(toml_escape "$inner_addr")"
 		printf 'mtu = %s\n' "$mtu"
 		[ -n "$max_rate" ] && printf 'max-rate = "%s"\n' "$(toml_escape "$max_rate")"
+		[ -n "$conn_window" ] && printf 'conn-window = "%s"\n' "$(toml_escape "$conn_window")"
 		printf 'keepalive = "%s"\n' "$(toml_escape "$keepalive")"
 		[ -n "$hop" ] && printf 'hop = "%s"\n' "$(toml_escape "$hop")"
 		# upstream 310.34: several paths need UDP; faketcp/faketcp-auto
@@ -160,6 +164,8 @@ generate_config() {
 		printf 'policy = "%s"\n' "$(toml_escape "$policy")"
 		[ "$calibrate" = "1" ] && printf 'calibrate = true\n' || printf 'calibrate = false\n'
 		[ "$reorder" = "1" ] && printf 'reorder = true\n' || printf 'reorder = false\n'
+		[ -n "$reorder_hold" ] && printf 'reorder-hold = "%s"\n' "$(toml_escape "$reorder_hold")"
+		case "$reorder_depth" in ''|*[!0-9]*) ;; *) printf 'reorder-depth = %s\n' "$reorder_depth";; esac
 		[ "$verbose" = "1" ] && printf 'verbose = true\n'
 		[ "$control_enabled" = "1" ] && printf 'control = "127.0.0.1:%s"\n' "$control_port"
 		printf '\n[fec]\n'

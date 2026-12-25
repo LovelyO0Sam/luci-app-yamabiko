@@ -262,7 +262,7 @@ return view.extend({
 			});
 			var copy = [ 'socks_listen', 'transport', 'tcp_sni', 'tcp_insecure',
 				'look', 'look_name', 'paths', 'mtu', 'max_rate', 'keepalive',
-				'hop', 'dns', 'route_ipv6', 'report', 'policy', 'calibrate', 'reorder', 'fec_enabled', 'fec_gen', 'fec_min', 'fec_target',
+				'hop', 'dns', 'route_ipv6', 'report', 'policy', 'calibrate', 'reorder', 'conn_window', 'reorder_hold', 'reorder_depth', 'fec_enabled', 'fec_gen', 'fec_min', 'fec_target',
 				'fec_harq', 'obfs_enabled', 'obfs_prefix', 'streams_tcp',
 				'streams_udp', 'control_enabled', 'verbose',
 				'socks_allow', 'socks_no_key' ];
@@ -439,7 +439,6 @@ return view.extend({
 		o = s.taboption('transport', form.Value, 'hop', _('端口跳跃 hop'),
 			_('每隔这么久换新源端口重建会话（新会话先建好再放旧的，进行中的连接不断），如 10m。空 = 关闭。服务器监听端口范围时，重连还会自动换到能通的服务器端口。'));
 		o.placeholder = '10m';
-		o.default = '10m';
 		o.rmempty = true;
 
 		o = s.taboption('transport', form.Value, 'report', _('路径报告间隔 report'),
@@ -468,6 +467,36 @@ return view.extend({
 		o = s.taboption('transport', form.Flag, 'reorder', _('重排整理 reorder'),
 			_('把乱序到达的包重新排序再交给内层连接，避免内层 TCP 误判丢包重传（上游默认开，接收端本地生效，不需要服务器配合）。'));
 		o.default = '1';
+
+		o = s.taboption('transport', form.Value, 'conn_window', _('下载窗口 conn-window'),
+			_('下载可领先应用读取的总量，单连接占四分之一，如 128M。空 = 上游默认 32M（单连接 8M）。服务端 -conn-window 调大后，客户端也要对应调大才吃得满。'));
+		o.placeholder = '128M';
+		o.validate = function(section_id, value) {
+			if (!value)
+				return true;
+			if (!/^\d+(\.\d+)?[KMGkmg]?$/.test(String(value).trim()))
+				return _('窗口格式如 128M、32M（空 = 上游默认 32M）');
+			return true;
+		};
+		o.rmempty = true;
+
+		o = s.taboption('transport', form.Value, 'reorder_hold', _('重排等待 reorder-hold'),
+			_('缺包时等多久再放弃并放行后面的包，如 20ms。空 = 上游默认 40ms。调小降延迟但 FEC 修复可能赶不上；须大于 FEC flush（25ms）量级时修复才来得及，20ms 是激进值。'));
+		o.placeholder = '20ms';
+		o.validate = function(section_id, value) {
+			if (!value)
+				return true;
+			if (!/^(\d+(\.\d+)?(ns|us|µs|ms|s|m|h))+$/.test(String(value).trim()))
+				return _('时长格式如 20ms、40ms（空 = 上游默认 40ms）');
+			return true;
+		};
+		o.rmempty = true;
+
+		o = s.taboption('transport', form.Value, 'reorder_depth', _('重排深度 reorder-depth'),
+			_('缺包后最多扣住多少个后续包。空 = 上游默认 256。'));
+		o.datatype = 'range(16,4096)';
+		o.placeholder = '256';
+		o.rmempty = true;
 
 		o = s.taboption('transport', form.Value, 'dns', _('隧道 DNS'),
 			_('代理远程解析域名时，通过隧道询问的 DNS。'));

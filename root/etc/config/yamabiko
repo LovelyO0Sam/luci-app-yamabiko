@@ -32,7 +32,12 @@ config instance
 	option calibrate '1'
 	option reorder '1'
 	option keepalive '15s'
-	option hop '10m'
+	# empty = upstream defaults (conn-window 32M, reorder-hold 40ms, reorder-depth 256)
+	option conn_window ''
+	option reorder_hold ''
+	option reorder_depth ''
+	# empty hop = off (upstream default); e.g. '10m' rebuilds session periodically
+	option hop ''
 	option dns '1.1.1.1'
 	option fec_enabled '1'
 	option fec_gen '16'
