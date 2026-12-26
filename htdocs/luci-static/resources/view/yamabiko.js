@@ -260,11 +260,11 @@ return view.extend({
 					if (v6 > maxInner6) maxInner6 = v6;
 				}
 			});
-			var copy = [ 'socks_listen', 'transport', 'tcp_sni', 'tcp_insecure',
+			var copy = [ 'socks_listen', 'transport',
 				'look', 'look_name', 'paths', 'mtu', 'max_rate', 'keepalive',
-				'hop', 'dns', 'route_ipv6', 'report', 'policy', 'calibrate', 'reorder', 'conn_window', 'reorder_hold', 'reorder_depth', 'fec_enabled', 'fec_gen', 'fec_min', 'fec_target',
+				'hop', 'dns', 'route_ipv6', 'report', 'autotune', 'policy', 'calibrate', 'reorder', 'conn_window', 'reorder_hold', 'reorder_depth', 'fec_enabled', 'fec_gen', 'fec_min', 'fec_target',
 				'fec_harq', 'obfs_enabled', 'obfs_prefix', 'streams_tcp',
-				'streams_udp', 'control_enabled', 'verbose',
+				'streams_udp', 'streams_http3', 'control_enabled', 'verbose',
 				'socks_allow', 'socks_no_key' ];
 			if (tpl) copy.forEach(function(k) {
 				if (tpl[k] != null && tpl[k] !== '')
@@ -380,26 +380,15 @@ return view.extend({
 		o.placeholder = 'pc=yb_...';
 		o.rmempty = true;
 
-		o = s.taboption('transport', form.ListValue, 'transport', _('传输'));
+		o = s.taboption('transport', form.ListValue, 'transport', _('传输'),
+			_('312.25 起没有 tcp/auto 传输（旧配置里的 tcp/auto 按 udp 运行）；UDP 不通时用 faketcp-auto：UDP 与 Fake-TCP 混跑，哪条交付多用哪条。'));
 		o.value('udp', _('UDP（默认）'));
-		o.value('auto', _('Auto：UDP 优先，失败退 TCP/TLS'));
-		o.value('tcp', _('TCP/TLS 流'));
 		o.value('faketcp', _('Fake-TCP（TCP 头，Linux）'));
-		o.value('faketcp-auto', _('Fake-TCP auto'));
+		o.value('faketcp-auto', _('Fake-TCP auto：UDP + Fake-TCP 混跑'));
 		o.default = 'udp';
 
-		o = s.taboption('transport', form.Value, 'tcp_sni', _('TCP SNI'),
-			_('transport 为 tcp/auto 且没选 look 时的 TLS 服务器名。选了 look 时忽略。'));
-		o.depends('transport', 'tcp');
-		o.depends('transport', 'auto');
-		o.rmempty = true;
-
-		o = s.taboption('transport', form.Flag, 'tcp_insecure', _('Skip TLS verification'));
-		o.depends('transport', 'tcp');
-		o.depends('transport', 'auto');
-
 		o = s.taboption('transport', form.ListValue, 'look', _('线路外观 look'),
-			_('替代 obfs。服务器必须带对应的 -look / -look-site。'));
+			_('替代 obfs，二选一。312.25 起服务器不用再设 -look / -look-site，客户端选什么服务器就应答什么；连旧服务器（<312.25）时服务器仍须带对应的 -look / -look-site。'));
 		o.value('none', _('无（用 obfs）'));
 		o.value('quic', _('QUIC / HTTP-3 外观（UDP）'));
 		o.value('tls', _('TLS 外观（fake-TCP / TCP）'));
@@ -412,7 +401,7 @@ return view.extend({
 		o.rmempty = true;
 
 		o = s.taboption('transport', form.Value, 'paths', _('路径数 paths'),
-			_('到服务器的并行路径数，仅 UDP / Auto / TCP 多路径有效；Fake-TCP 与 Fake-TCP auto 上游只允许 1 条，填大于 1 也会按 1 生效（不会启动失败）。服务器监听端口范围时，yamabiko 会在范围内多开一条试探路径，自动把流量切到丢包更少的端口。丢包长途线路建议 4。留空 = 上游默认 1。'));
+			_('到服务器的并行路径数。312.25 起 Fake-TCP / Fake-TCP auto 也支持多路径，所有传输都按填写值生效。服务器监听端口范围时，yamabiko 会在范围内多开一条试探路径，自动把流量切到丢包更少的端口。丢包长途线路建议 4。留空 = 上游默认 1。'));
 		o.datatype = 'range(1,16)';
 		o.placeholder = '4';
 		o.rmempty = true;
@@ -437,18 +426,30 @@ return view.extend({
 		o.default = '15s';
 
 		o = s.taboption('transport', form.Value, 'hop', _('端口跳跃 hop'),
-			_('每隔这么久换新源端口重建会话（新会话先建好再放旧的，进行中的连接不断），如 10m。空 = 关闭。服务器监听端口范围时，重连还会自动换到能通的服务器端口。'));
-		o.placeholder = '10m';
+			_('每隔这么久在空闲时换新源端口重建会话，如 15m。空 = 上游默认（选了 look 时 15m，没选 look 时永不）；填 0 = 永不。'));
+		o.placeholder = '15m';
 		o.rmempty = true;
 
-		o = s.taboption('transport', form.Value, 'report', _('路径报告间隔 report'),
-			_('每隔这么久向对端汇报各路径的到达/丢包，多路径自动选路靠它判定。填 2s 可加快坏路径切换（背景多路径场景建议）；空 = 上游默认（关闭报告，选路判定最慢）。如 2s、500ms、1m。'));
-		o.placeholder = '2s';
+		o = s.taboption('transport', form.Value, 'report', _('路径记分卡间隔 report'),
+			_('每隔这么久把各路径的到达/丢包记分卡写进日志（同时开启路径测量）。如 1h；空 = 上游默认关闭。注意：这不是选路反馈间隔，填 2s 只会刷日志。'));
+		o.placeholder = '1h';
 		o.validate = function(section_id, value) {
 			if (!value)
 				return true;
 			if (!/^(\d+(\.\d+)?(ns|us|µs|ms|s|m|h))+$/.test(String(value).trim()))
-				return _('时长格式如 2s、500ms、1m30s（空 = 上游默认关闭）');
+				return _('时长格式如 1h、30m（空 = 上游默认关闭）');
+			return true;
+		};
+		o.rmempty = true;
+
+		o = s.taboption('transport', form.Value, 'autotune', _('obfs 前缀自调 autotune'),
+			_('每隔这么久在真实线路上试两种 obfs 前缀（none/tls），保留丢包更少的，如 30m。空 = 关闭。选了 look 时无 obfs，此项无意义。'));
+		o.placeholder = '30m';
+		o.validate = function(section_id, value) {
+			if (!value)
+				return true;
+			if (!/^(\d+(\.\d+)?(ns|us|µs|ms|s|m|h))+$/.test(String(value).trim()))
+				return _('时长格式如 30m、1h（空 = 关闭）');
 			return true;
 		};
 		o.rmempty = true;
@@ -469,7 +470,7 @@ return view.extend({
 		o.default = '1';
 
 		o = s.taboption('transport', form.Value, 'conn_window', _('下载窗口 conn-window'),
-			_('下载可领先应用读取的总量，单连接占四分之一，如 128M。空 = 上游默认 32M（单连接 8M）。服务端 -conn-window 调大后，客户端也要对应调大才吃得满。'));
+			_('下载可领先应用读取的总量，单连接最多占一半，如 128M。空 = 上游默认 32M。服务端 -conn-window 调大后，客户端也要对应调大才吃得满。'));
 		o.placeholder = '128M';
 		o.validate = function(section_id, value) {
 			if (!value)
@@ -504,15 +505,16 @@ return view.extend({
 		o.default = '1.1.1.1';
 
 		o = s.taboption('fec', form.Flag, 'fec_enabled', _('启用 FEC'),
-			_('必须与服务器 -fec 一致。'));
+			_('两端都要开（服务器 -fec）。'));
 		o.default = '1';
 		o = s.taboption('fec', form.Value, 'fec_gen', _('FEC 组大小'));
 		o.datatype = 'range(2,64)';
 		o.default = '16';
 		o.depends('fec_enabled', '1');
-		o = s.taboption('fec', form.Value, 'fec_min', _('FEC 最小冗余'));
+		o = s.taboption('fec', form.Value, 'fec_min', _('FEC 最小冗余'),
+			_('每组至少发几个修复包，不管线路丢不丢。312.25 上游默认 0；填 1 在不丢包时也白发一份（游戏流量翻倍）。已有实例的值不自动改。'));
 		o.datatype = 'range(0,16)';
-		o.default = '1';
+		o.default = '0';
 		o.depends('fec_enabled', '1');
 		o = s.taboption('fec', form.Value, 'fec_target', _('FEC 残余丢包目标'));
 		o.default = '0.001';
@@ -522,7 +524,7 @@ return view.extend({
 		o.depends('fec_enabled', '1');
 
 		o = s.taboption('fec', form.Flag, 'obfs_enabled', _('启用 obfs'),
-			_('必须与服务器 -obfs 一致。选了 look 时强制关闭。'));
+			_('与 look 二选一：选了 look 时强制关闭。312.25 起服务器不用再设 -obfs，客户端开/关服务器都应答；连旧服务器（<312.25）时必须与服务器 -obfs 一致。obfs 和 look 都关时包长相一眼可辨，不建议。已有实例的值不自动改。'));
 		o.default = '1';
 		o = s.taboption('fec', form.ListValue, 'obfs_prefix', _('obfs 前缀'));
 		o.value('tls', 'tls');
@@ -533,7 +535,11 @@ return view.extend({
 		o = s.taboption('fec', form.Flag, 'streams_tcp', _('TCP 走 streams'),
 			_('需要服务器 -streams；不可用时退回隧道内包转发。'));
 		o.default = '1';
-		o = s.taboption('fec', form.Flag, 'streams_udp', _('UDP 走 stream 数据报'));
+		o = s.taboption('fec', form.Flag, 'streams_udp', _('UDP 走 stream 数据报'),
+			_('312.25 两端都新时值得开：游戏/通话丢包更少、更准时；服务器较旧时保持关（丢了不重问）。'));
+		o.default = '0';
+		o = s.taboption('fec', form.Flag, 'streams_http3', _('放行 HTTP/3 streams.http3'),
+			_('关（默认）：浏览器被告知没有 HTTP/3，改走 TCP streams，通常更快。开：HTTP/3 按 UDP 方式通过。'));
 		o.default = '0';
 
 		o = s.taboption('advanced', form.Flag, 'control_enabled', _('本地控制 API'),

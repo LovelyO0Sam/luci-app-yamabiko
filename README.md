@@ -20,9 +20,11 @@ OpenWrt LuCI 页面，只跑 **SOCKS5 / HTTP 代理模式**，给家里其它电
   （`opkg install curl ca-bundle`）。
 - 上游限制：SOCKS 模式只认 `exits`（`name=host:port`）+ 统一密码，
   **不支持 nodes / 订阅链接**（TUN 模式才支持）。
-- 内置核心 **310.34**（wire protocol 2）：**服务端 tsubasa-tun 必须同步升到
-  310 代**，310 客户端连 300/301 服务端建不了会话。配置字段与 300 代兼容，
-  旧 UCI 配置不用改。
+- 内置核心 **312.25**（310 代 wire protocol）：与任意 310 代服务端互通，
+  速度优化需两端都升 312.25。312.25 起没有 `tcp`/`auto` 传输（旧配置按
+  `udp` 运行，UDP 不通改 `faketcp-auto` 混跑）；Fake-TCP 也支持多 `paths`；
+  服务端不再需要 `-obfs`/`-look`（客户端选什么服务器应答什么，连旧服务端
+  时仍须两边一致）；`fec.min` 上游默认改 0。已有实例的值不自动改。
 - 核心是官方 release 的 `linux-arm64` 静态二进制（SHA256 校验）；
   ipk 架构写 `all` 是为了绕开 QSDK 源 aarch64_cortex-a73 / a53 两种架构字符串，
   实际只适用于 aarch64 设备。
@@ -32,7 +34,7 @@ OpenWrt LuCI 页面，只跑 **SOCKS5 / HTTP 代理模式**，给家里其它电
 从 [Releases](https://github.com/LovelyO0Sam/luci-app-yamabiko/releases) 下载 ipk：
 
 ```sh
-opkg install /tmp/luci-app-yamabiko_310.34-6_all.ipk
+opkg install /tmp/luci-app-yamabiko_312.25-1_all.ipk
 ```
 
 或 LuCI「系统 -> 软件包 -> 上传软件包」。装完刷新 LuCI，在「服务 -> Yamabiko」
@@ -41,15 +43,16 @@ opkg install /tmp/luci-app-yamabiko_310.34-6_all.ipk
 自己打包（不需要 SDK，会下载并校验官方核心）：
 
 ```sh
-./build_ipk.py 310.34-6
+./build_ipk.py 312.25-1
 ```
 
 也可以放进 OpenWrt SDK 的 `package/` 下用自带的 `Makefile` 编译。
 
 ## 配置要点
 
-- 传输页可调 `report`（路径报告间隔，空=上游默认关闭，多路径建议 `2s` 加快选路）、
-  `policy`（auto/padup/split，默认 auto）、`calibrate`（默认开）、`reorder`（默认开）。
+- 传输页可调 `report`（路径记分卡写日志间隔，空=关闭，如 `1h`；不是选路
+  反馈间隔）、`autotune`（obfs 前缀自调间隔，空=关闭）、`policy`
+  （auto/padup/split，默认 auto）、`calibrate`（默认开）、`reorder`（默认开）。
 - 每个实例：Exits 一行一个 `hk=hk.example.com:15300`，多个自动故障切换；
   密码与服务器端 `TSUBASA_PASSWORD` 一致。
 - 多个实例监听端口必须不同；服务器用 `-multi` 时每个实例 inner address 也要不同
@@ -59,13 +62,13 @@ opkg install /tmp/luci-app-yamabiko_310.34-6_all.ipk
 - IPv6：基本页签「IPv6 模式」`block`（默认，拒绝）/`direct`（直连）/`tunnel`（走隧道）。
   tunnel 时隧道内地址写双栈 `10.77.0.2/24,fd77::2/64`，服务器须开 IPv6 网关
   （如 `-tun-addr 10.77.0.1/24,fd77::1/64`）；新增实例双栈地址自动递增。
-- 端口跳跃：传输页签有 `hop`（默认 10m，每隔这么久换新源端口重建会话，连接不断；空=关）。
+- 端口跳跃：传输页签有 `hop`（空=上游默认：选了 look 时 15m、没选永不；填 `0`=永不）。
   服务器监听端口范围（`tsubasa-tun -listen :15300-15307`）时 exits 填起始端口即可，
   yamabiko 会在范围内试探并把流量切到丢包更少的端口，paths 是最多承载流量的路径数。
-- FEC / obfs / streams / look 必须与服务器端一致，例如服务器
-  `tsubasa-tun -mode server -tun-addr 10.9.0.1/24 -gateway -fec -obfs -streams -multi`，
-  或带 QUIC look：再加 `-look quic -look-site www.example.org:443`，
-  客户端 Wire look 选 QUIC、Look site name 填同一个域名（此时 TCP SNI 会被忽略）。
+- FEC / streams 两端都要开，例如服务器
+  `tsubasa-tun -mode server -tun-addr 10.9.0.1/24 -gateway -fec -streams -multi`。
+  obfs / look 客户端二选一即可，312.25 服务端不用再设 `-obfs`/`-look`；
+  连旧服务端时仍须两边一致。
 - 保存并应用会自动重启全部实例。生成的 TOML 在 `/var/etc/yamabiko-<实例>.toml`
   （每次启动由 UCI 生成，不要手改）；日志 `logread -e yamabiko`。
 - 控制 API 只监听 127.0.0.1（默认 9301 起按实例递增）。

@@ -17,8 +17,6 @@ config instance
 	option socks_port '1080'
 	option inner_addr '10.9.0.2/24'
 	option transport 'udp'
-	option tcp_sni ''
-	option tcp_insecure '0'
 	option look 'none'
 	option look_name ''
 	option paths '4'
@@ -26,8 +24,10 @@ config instance
 	option max_rate ''
 	# block (upstream default) | direct | tunnel (needs dual-stack inner_addr)
 	option route_ipv6 'block'
-	# empty report = upstream default (off); e.g. '2s' speeds path selection
+	# empty report = upstream default (off); e.g. '1h' logs a path scorecard
 	option report ''
+	# empty autotune = off; e.g. '30m' tries both obfs prefixes, keeps the better
+	option autotune ''
 	option policy 'auto'
 	option calibrate '1'
 	option reorder '1'
@@ -36,18 +36,19 @@ config instance
 	option conn_window ''
 	option reorder_hold ''
 	option reorder_depth ''
-	# empty hop = off (upstream default); e.g. '10m' rebuilds session periodically
+	# empty hop = upstream default (15m with a look, never without); '0' = never
 	option hop ''
 	option dns '1.1.1.1'
 	option fec_enabled '1'
 	option fec_gen '16'
-	option fec_min '1'
+	option fec_min '0'
 	option fec_target '0.001'
 	option fec_harq '1'
 	option obfs_enabled '1'
 	option obfs_prefix 'tls'
 	option streams_tcp '1'
 	option streams_udp '0'
+	option streams_http3 '0'
 	option control_enabled '1'
 	# empty control_port = 9301 + instance index
 	option control_port ''

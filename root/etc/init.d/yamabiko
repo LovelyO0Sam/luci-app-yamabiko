@@ -34,10 +34,10 @@ key_append() {
 generate_config() {
 	local section="$1" index="$2"
 	local enabled name password active socks_listen socks_port inner_addr transport
-	local tcp_sni tcp_insecure look look_name paths mtu max_rate keepalive dns
+	local look look_name paths mtu max_rate keepalive dns autotune
 	local fec_enabled fec_gen fec_min fec_target fec_harq obfs_enabled obfs_prefix hop route_ipv6
 	local report policy calibrate reorder conn_window reorder_hold reorder_depth
-	local streams_tcp streams_udp control_enabled control_port verbose
+	local streams_tcp streams_udp streams_http3 control_enabled control_port verbose
 
 	config_get_bool enabled "$section" enabled 0
 	[ "$enabled" = "1" ] || return 2
@@ -48,8 +48,9 @@ generate_config() {
 	config_get socks_port "$section" socks_port 1080
 	config_get inner_addr "$section" inner_addr 10.9.0.2/24
 	config_get transport "$section" transport udp
-	config_get tcp_sni "$section" tcp_sni
-	config_get_bool tcp_insecure "$section" tcp_insecure 0
+	# upstream 312.25 removed tcp/auto transports (read as udp there);
+	# map old UCI values explicitly so the generated file says what runs.
+	case "$transport" in tcp|auto) transport=udp;; esac
 	config_get look "$section" look none
 	config_get look_name "$section" look_name
 	config_get paths "$section" paths
@@ -60,6 +61,7 @@ generate_config() {
 	config_get dns "$section" dns 1.1.1.1
 	config_get route_ipv6 "$section" route_ipv6 block
 	config_get report "$section" report
+	config_get autotune "$section" autotune
 	config_get policy "$section" policy auto
 	config_get_bool calibrate "$section" calibrate 1
 	config_get_bool reorder "$section" reorder 1
@@ -68,13 +70,14 @@ generate_config() {
 	config_get reorder_depth "$section" reorder_depth
 	config_get_bool fec_enabled "$section" fec_enabled 1
 	config_get fec_gen "$section" fec_gen 16
-	config_get fec_min "$section" fec_min 1
+	config_get fec_min "$section" fec_min 0
 	config_get fec_target "$section" fec_target 0.001
 	config_get_bool fec_harq "$section" fec_harq 1
 	config_get_bool obfs_enabled "$section" obfs_enabled 1
 	config_get obfs_prefix "$section" obfs_prefix tls
 	config_get_bool streams_tcp "$section" streams_tcp 1
 	config_get_bool streams_udp "$section" streams_udp 0
+	config_get_bool streams_http3 "$section" streams_http3 0
 	config_get_bool control_enabled "$section" control_enabled 1
 	config_get control_port "$section" control_port
 	config_get_bool verbose "$section" verbose 0
@@ -129,11 +132,6 @@ generate_config() {
 		printf 'exits = [%s]\n' "$exits"
 		[ -n "$active" ] && printf 'active = "%s"\n' "$(toml_escape "$active")"
 		printf 'transport = "%s"\n' "$(toml_escape "$transport")"
-		# upstream rejects tcp-sni together with a look (name goes in look-name)
-		if [ "$look" = "none" ] || [ -z "$look" ]; then
-			[ -n "$tcp_sni" ] && printf 'tcp-sni = "%s"\n' "$(toml_escape "$tcp_sni")"
-			[ "$tcp_insecure" = "1" ] && printf 'tcp-insecure = true\n'
-		fi
 		if [ "$look" != "none" ] && [ -n "$look" ]; then
 			printf 'look = "%s"\n' "$(toml_escape "$look")"
 			[ -n "$look_name" ] && printf 'look-name = "%s"\n' "$(toml_escape "$look_name")"
@@ -147,20 +145,14 @@ generate_config() {
 		[ -n "$conn_window" ] && printf 'conn-window = "%s"\n' "$(toml_escape "$conn_window")"
 		printf 'keepalive = "%s"\n' "$(toml_escape "$keepalive")"
 		[ -n "$hop" ] && printf 'hop = "%s"\n' "$(toml_escape "$hop")"
-		# upstream 310.34: several paths need UDP; faketcp/faketcp-auto
-		# reject paths>1 at startup (crash loop). Force 1 there whatever
-		# UCI holds (incl. inherited/deleted-then-defaulted values).
-		# udp/auto/tcp accept multipath. Empty paths = upstream default.
-		case "$transport" in
-		faketcp|faketcp-auto)
-			printf 'paths = 1\n';;
-		*)
-			case "$paths" in
-			''|*[!0-9]*) ;;
-			*) printf 'paths = %s\n' "$paths";;
-			esac;;
+		# upstream 312.25: faketcp/faketcp-auto also carry several paths;
+		# write the user's paths for every transport. Empty = upstream default.
+		case "$paths" in
+		''|*[!0-9]*) ;;
+		*) printf 'paths = %s\n' "$paths";;
 		esac
 		[ -n "$report" ] && printf 'report = "%s"\n' "$(toml_escape "$report")"
+		[ -n "$autotune" ] && printf 'autotune = "%s"\n' "$(toml_escape "$autotune")"
 		printf 'policy = "%s"\n' "$(toml_escape "$policy")"
 		[ "$calibrate" = "1" ] && printf 'calibrate = true\n' || printf 'calibrate = false\n'
 		[ "$reorder" = "1" ] && printf 'reorder = true\n' || printf 'reorder = false\n'
@@ -183,6 +175,7 @@ generate_config() {
 		printf '\n[streams]\n'
 		[ "$streams_tcp" = "1" ] && printf 'tcp = true\n' || printf 'tcp = false\n'
 		[ "$streams_udp" = "1" ] && printf 'udp = true\n' || printf 'udp = false\n'
+		[ "$streams_http3" = "1" ] && printf 'http3 = true\n' || printf 'http3 = false\n'
 		printf '\n[route]\nipv6 = "%s"\n' "$(toml_escape "$route_ipv6")"
 		printf '\n[apps]\nenabled = false\nsmart-dns = "%s"\n' "$(toml_escape "$dns")"
 		if [ -n "$socks_allow" ] || [ -n "$socks_no_key" ]; then
