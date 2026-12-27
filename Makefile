@@ -1,14 +1,14 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-yamabiko
-PKG_VERSION:=312.25
+PKG_VERSION:=313.05
 PKG_RELEASE:=1
 
 # The core is the official static linux-arm64 binary from upstream releases.
 # It is aarch64-only; the LuCI package itself is architecture independent.
 PKG_SOURCE:=yamabiko-$(PKG_VERSION)-linux-arm64.tar.gz
 PKG_SOURCE_URL:=https://github.com/AFK-in-RL/yamabiko/releases/download/v$(PKG_VERSION)
-PKG_HASH:=6e996da028a6dc513ecb57e3a0df61e8ddeddce0f38eb9d46e0c08c161a317e3
+PKG_HASH:=38cfd7541a435ab57e2623789198815ad312eb5cf12b52b169ae26481c66c1c1
 
 PKG_MAINTAINER:=LovelyO0Sam
 PKG_LICENSE:=MIT
