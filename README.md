@@ -20,8 +20,13 @@ OpenWrt LuCI 页面，只跑 **SOCKS5 / HTTP 代理模式**，给家里其它电
   （`opkg install curl ca-bundle`）。
 - 上游限制：SOCKS 模式只认 `exits`（`name=host:port`）+ 统一密码，
   **不支持 nodes / 订阅链接**（TUN 模式才支持）。
-- 内置核心 **313.05**（310 代 wire protocol 2）：与任意 310/312 代服务端
-  互通，新功能需服务端也升 313。已有实例参数不用改，装完直接复测。
+- 内置核心 **313.43**（310 代 wire protocol 2）：与任意 310/312 代服务端
+  互通。已有实例参数不用改（udp、paths、fec_min 等原样），装完直接复测。
+  313.43 首访站点少一 RTT（streams 下服务端边解析 DNS 边预建连），需服务端
+  也升到 313.43 且家里客户端用本新版核心才生效；服务端旧版则维持原样。
+  313.33 起 control 端口只读状态（/status 等），写操作走配置旁的 unix socket，
+  本插件不调用 control API，不受影响；新增 let-in / names.at-once 字段不加
+  LuCI（SOCKS 模式用不到，at-once 默认开随核心生效）。
   313 上游新增 mesh 组网与核心自更新，本插件不加对应 LuCI 功能（SOCKS
   模式用不到）；`[obfs] prefix` 上游建议去掉（`tls` 前缀可被一条规则识别），
   已有实例填 `none` 的不受影响；`[fec]` 的 gen/min/target 对 313 服务端
@@ -35,7 +40,7 @@ OpenWrt LuCI 页面，只跑 **SOCKS5 / HTTP 代理模式**，给家里其它电
 从 [Releases](https://github.com/LovelyO0Sam/luci-app-yamabiko/releases) 下载 ipk：
 
 ```sh
-opkg install /tmp/luci-app-yamabiko_313.05-1_all.ipk
+opkg install /tmp/luci-app-yamabiko_313.43-1_all.ipk
 ```
 
 或 LuCI「系统 -> 软件包 -> 上传软件包」。装完刷新 LuCI，在「服务 -> Yamabiko」
@@ -44,7 +49,7 @@ opkg install /tmp/luci-app-yamabiko_313.05-1_all.ipk
 自己打包（不需要 SDK，会下载并校验官方核心）：
 
 ```sh
-./build_ipk.py 313.05-1
+./build_ipk.py 313.43-1
 ```
 
 也可以放进 OpenWrt SDK 的 `package/` 下用自带的 `Makefile` 编译。
