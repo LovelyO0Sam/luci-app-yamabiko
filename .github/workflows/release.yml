@@ -1,0 +1,65 @@
+name: build ipk
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Package version, e.g. 313.91-1 (empty = core version + -1)"
+        required: false
+        default: ""
+  push:
+    tags: ["v*"]
+    branches: [main]
+    paths: ["build_ipk.py"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Determine version
+        id: ver
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          core="$(sed -n 's/^CORE_VERSION = "\(.*\)"/\1/p' build_ipk.py)"
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            ver="${GITHUB_REF_NAME#v}"
+          elif [ -n "$INPUT_VERSION" ]; then
+            ver="$INPUT_VERSION"
+          else
+            ver="${core}-1"
+          fi
+          case "$ver" in
+            "${core}-"*) ;;
+            *) echo "version $ver does not match bundled core $core" >&2; exit 1 ;;
+          esac
+          echo "version=$ver" >> "$GITHUB_OUTPUT"
+          echo "Building luci-app-yamabiko $ver (core $core)"
+
+      - name: Build ipk
+        run: |
+          python3 build_ipk.py "${{ steps.ver.outputs.version }}"
+          sha256sum "luci-app-yamabiko_${{ steps.ver.outputs.version }}_all.ipk" > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VER: ${{ steps.ver.outputs.version }}
+        run: |
+          if ! gh release view "v${VER}" >/dev/null 2>&1; then
+            gh release create "v${VER}" \
+              --title "luci-app-yamabiko ${VER}" \
+              --notes "LuCI client for yamabiko (SOCKS5/HTTP proxy mode, multi-instance). Bundled core is the official yamabiko linux-arm64 binary; see SHA256SUMS."
+          fi
+          gh release upload "v${VER}" \
+            "luci-app-yamabiko_${VER}_all.ipk" SHA256SUMS --clobber
