@@ -6,14 +6,14 @@ against the pinned hash below, same as Makefile PKG_HASH), assembles
 root/ + htdocs/ + core binary, and writes an OpenWrt ipk
 (gzipped tar of debian-binary + control.tar.gz + data.tar.gz).
 
-Usage: ./build_ipk.py [version-release]   e.g. ./build_ipk.py 313.43-1
+Usage: ./build_ipk.py [version-release]   e.g. ./build_ipk.py 313.71-1
 """
 import hashlib, io, os, pathlib, sys, tarfile, time, urllib.request
 
-CORE_VERSION = "313.43"
+CORE_VERSION = "313.71"
 CORE_TARBALL = f"yamabiko-{CORE_VERSION}-linux-arm64.tar.gz"
 CORE_URL = f"https://github.com/AFK-in-RL/yamabiko/releases/download/v{CORE_VERSION}/{CORE_TARBALL}"
-CORE_SHA256 = "18ccdecd81432050505e5ac83ee1fe25e99cc50d21ee3482fe570ebf507f04cf"
+CORE_SHA256 = "92d384ac2879fd8a53fe970e23490e98e6b6593784b70bcacae4c4da93c46762"
 
 repo = pathlib.Path(__file__).resolve().parent
 version = sys.argv[1] if len(sys.argv) > 1 else f"{CORE_VERSION}-1"

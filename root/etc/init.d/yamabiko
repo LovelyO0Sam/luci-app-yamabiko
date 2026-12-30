@@ -177,7 +177,7 @@ generate_config() {
 		[ "$streams_udp" = "1" ] && printf 'udp = true\n' || printf 'udp = false\n'
 		[ "$streams_http3" = "1" ] && printf 'http3 = true\n' || printf 'http3 = false\n'
 		printf '\n[route]\nipv6 = "%s"\n' "$(toml_escape "$route_ipv6")"
-		printf '\n[apps]\nenabled = false\nsmart-dns = "%s"\n' "$(toml_escape "$dns")"
+		printf '\n[apps]\nsmart-dns = "%s"\n' "$(toml_escape "$dns")"
 		if [ -n "$socks_allow" ] || [ -n "$socks_no_key" ]; then
 			printf '\n[socks]\n'
 			[ -n "$socks_allow" ] && printf 'allow = [%s]\n' "$socks_allow"
