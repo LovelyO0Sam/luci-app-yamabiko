@@ -20,12 +20,15 @@ OpenWrt LuCI 页面，只跑 **SOCKS5 / HTTP 代理模式**，给家里其它电
   （`opkg install curl ca-bundle`）。
 - 上游限制：SOCKS 模式只认 `exits`（`name=host:port`）+ 统一密码，
   **不支持 nodes / 订阅链接**（TUN 模式才支持）。
-- 内置核心 **314.67**（310 代 wire protocol 2）：与任意 310/312/313 代服务端
+- 内置核心 **314.72**（310 代 wire protocol 2）：与任意 310/312/313 代服务端
   互通，314 的收益需服务端也升到 314。已有实例参数不用改（udp、paths、
   fec_min 等原样），装完直接复测。
   314.03 修了几个安全问题（服务端可借面板拿到其它节点密码、出口一包
   打死/挂住客户端、control socket 建不了时配置可被本机任意程序读等），
-  客户端应升到 314.03 以上；314.67 会话以记住的线路速度起步、look
+  客户端应升到 314.03 以上；314.72 非安全修复：网络按连接限速（每条
+  连接传多了就压到很低）时客户端主动换新连接顶替最差的那条，出口服务端
+  也升到 314.72 时接新连接更快；新增 `[ads]` 广告/追踪拦截默认关，本插件
+  不加对应 LuCI 字段，不填即不拦截。314.67 会话以记住的线路速度起步、look
   丢包时一 RTT 建连、多出口按站点应答快慢选（默认会经每个出口问一次
   1.1.1.1/cdn-cgi/trace，`ask-where = false` 可关，本插件不加该字段）、
   新增 `knock` / `route.mode` / `route.auto` / lanes 按国家与多出口并行，
@@ -51,7 +54,7 @@ OpenWrt LuCI 页面，只跑 **SOCKS5 / HTTP 代理模式**，给家里其它电
 从 [Releases](https://github.com/LovelyO0Sam/luci-app-yamabiko/releases) 下载 ipk：
 
 ```sh
-opkg install /tmp/luci-app-yamabiko_314.67-1_all.ipk
+opkg install /tmp/luci-app-yamabiko_314.72-1_all.ipk
 ```
 
 或 LuCI「系统 -> 软件包 -> 上传软件包」。装完刷新 LuCI，在「服务 -> Yamabiko」
@@ -60,7 +63,7 @@ opkg install /tmp/luci-app-yamabiko_314.67-1_all.ipk
 自己打包（不需要 SDK，会下载并校验官方核心）：
 
 ```sh
-./build_ipk.py 314.67-1
+./build_ipk.py 314.72-1
 ```
 
 也可以放进 OpenWrt SDK 的 `package/` 下用自带的 `Makefile` 编译。
